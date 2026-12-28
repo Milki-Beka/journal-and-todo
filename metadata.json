@@ -1,0 +1,6 @@
+{
+  "name": "Handwritten Planner & Mood Journal",
+  "description": "An accessible bilingual dual-calendar planner, handwriting canvas, and mood journal with WCAG AA contrast across five themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

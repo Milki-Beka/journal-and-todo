@@ -1,0 +1,1623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Handwritten Planner &amp; Mood Journal — Interactive Prototype</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter + Handwriting Fonts + Ethiopic support -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Ethiopic:wght@400;500;600;700&family=Patrick+Hand&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --font-sans: 'Inter', 'Noto Sans Ethiopic', system-ui, -apple-system, sans-serif;
+      --font-hand: 'Caveat', 'Patrick Hand', 'Noto Sans Ethiopic', cursive;
+      --font-journal: 'Patrick Hand', 'Noto Sans Ethiopic', cursive;
+
+      /* Theme tokens (default: Warm Paper) */
+      --app-bg: #f6f2ea;
+      --app-surface: #ffffff;
+      --app-surface-alt: #f0e9dd;
+      --app-text: #2c241d;
+      --app-muted: #786a5c;
+      --app-accent: #6b5340;
+      --app-accent-soft: #e9dfd1;
+      --app-border: #e3d9cb;
+      --app-line: #e5dccf;
+      --app-paper-bg: #fcf9f3;
+      --app-nav-bg: rgba(255, 255, 255, 0.92);
+      --app-danger: #c04a3e;
+      --app-success: #4d7c5a;
+      --app-warning: #c88732;
+    }
+
+    /* Theme Overrides */
+    [data-theme="light"] {
+      --app-bg: #f4f5f7;
+      --app-surface: #ffffff;
+      --app-surface-alt: #eceff3;
+      --app-text: #1c2229;
+      --app-muted: #64707d;
+      --app-accent: #3b5b7a;
+      --app-accent-soft: #e3ecf4;
+      --app-border: #dfe4ea;
+      --app-line: #e6ebf0;
+      --app-paper-bg: #ffffff;
+      --app-nav-bg: rgba(255, 255, 255, 0.95);
+    }
+
+    [data-theme="dark"] {
+      --app-bg: #181614;
+      --app-surface: #23201d;
+      --app-surface-alt: #2e2a25;
+      --app-text: #f0e9df;
+      --app-muted: #a69a8d;
+      --app-accent: #c9a27e;
+      --app-accent-soft: #3a3128;
+      --app-border: #3a342e;
+      --app-line: #342f29;
+      --app-paper-bg: #201d1a;
+      --app-nav-bg: rgba(35, 32, 29, 0.94);
+    }
+
+    [data-theme="earth"] {
+      --app-bg: #eef1ea;
+      --app-surface: #f9faf6;
+      --app-surface-alt: #e1e6da;
+      --app-text: #2a241c;
+      --app-muted: #626856;
+      --app-accent: #4c6244;
+      --app-accent-soft: #dbe3d5;
+      --app-border: #d2d9c9;
+      --app-line: #d8dfd0;
+      --app-paper-bg: #f6f7f1;
+      --app-nav-bg: rgba(249, 250, 246, 0.94);
+    }
+
+    [data-theme="espresso"] {
+      --app-bg: #231b16;
+      --app-surface: #2f241d;
+      --app-surface-alt: #3c2e25;
+      --app-text: #f3eae0;
+      --app-muted: #b5a394;
+      --app-accent: #d4a373;
+      --app-accent-soft: #4a372a;
+      --app-border: #4b3a2f;
+      --app-line: #43342a;
+      --app-paper-bg: #2a201a;
+      --app-nav-bg: rgba(47, 36, 29, 0.94);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: radial-gradient(circle at top, #eae4d9 0%, #dcd4c6 100%);
+      color: #2c241d;
+      margin: 0;
+      min-height: 100vh;
+    }
+
+    .font-hand {
+      font-family: var(--font-hand);
+    }
+
+    .font-journal {
+      font-family: var(--font-journal);
+    }
+
+    /* Phone Shell */
+    .phone-frame {
+      width: 100%;
+      max-width: 410px;
+      height: min(820px, calc(100vh - 110px));
+      min-height: 620px;
+      background: var(--app-bg);
+      color: var(--app-text);
+      border-radius: 44px;
+      border: 10px solid #1e1c1a;
+      box-shadow: 0 28px 65px -18px rgba(32, 24, 16, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.3) inset;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    @media (max-width: 480px) {
+      .phone-frame {
+        border-radius: 28px;
+        border-width: 6px;
+        height: calc(100vh - 102px);
+      }
+    }
+
+    /* Lined Paper Effect */
+    .lined-paper {
+      background-color: var(--app-paper-bg);
+      background-image: linear-gradient(to bottom, transparent 27px, var(--app-line) 28px);
+      background-size: 100% 28px;
+      line-height: 28px;
+    }
+
+    /* Design 2: Artisanal Paper Journal Overrides */
+    .design-2 .app-header {
+      background-image: linear-gradient(to bottom, var(--app-surface-alt), var(--app-bg));
+      border-bottom: 1px dashed var(--app-border);
+    }
+
+    .design-2 .spiral-strip {
+      display: flex;
+    }
+
+    .spiral-strip {
+      display: none;
+      justify-content: space-around;
+      padding: 6px 18px 2px;
+      background: var(--app-bg);
+      border-bottom: 1px dashed var(--app-border);
+    }
+
+    .spiral-ring {
+      width: 12px;
+      height: 16px;
+      border-radius: 999px;
+      border: 2.5px solid #8d7f71;
+      border-bottom-color: transparent;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.15);
+    }
+
+    .design-2 .task-card {
+      background-color: var(--app-paper-bg);
+      border: 1.5px solid var(--app-border);
+      border-left: 4px solid var(--app-accent);
+      box-shadow: 2px 3px 0 rgba(44, 36, 29, 0.06);
+      font-family: var(--font-journal);
+    }
+
+    .design-2 .task-title-text {
+      font-family: var(--font-journal);
+      font-size: 1.12rem;
+    }
+
+    .design-2 .journal-card {
+      border: 1.5px dashed var(--app-border);
+      box-shadow: 0 4px 12px rgba(44, 36, 29, 0.06);
+    }
+
+    .design-2 .doodle-badge {
+      display: inline-flex;
+    }
+
+    .doodle-badge {
+      display: none;
+    }
+
+    .design-1 .task-card {
+      background-color: var(--app-surface);
+      border: 1px solid var(--app-border);
+      box-shadow: 0 2px 8px rgba(44, 36, 29, 0.04);
+    }
+
+    /* Smooth Custom Scrollbar */
+    .phone-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .phone-scroll::-webkit-scrollbar-thumb {
+      background: var(--app-border);
+      border-radius: 999px;
+    }
+
+    /* Dynamic Island */
+    .notch {
+      width: 112px;
+      height: 26px;
+      background: #141312;
+      border-radius: 999px;
+      margin: 8px auto 4px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0 10px;
+    }
+    .notch-cam {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #272e3a;
+      box-shadow: inset 0 0 2px #4a6b92;
+    }
+
+    /* Toggle Switch */
+    .switch-track {
+      width: 44px;
+      height: 24px;
+      border-radius: 999px;
+      background: var(--app-border);
+      position: relative;
+      transition: background 0.2s ease;
+      cursor: pointer;
+    }
+    .switch-track.active {
+      background: var(--app-accent);
+    }
+    .switch-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #fff;
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      transition: transform 0.2s ease;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+    .switch-track.active .switch-thumb {
+      transform: translateX(20px);
+    }
+
+    /* Drawing Canvas */
+    #draw-canvas {
+      touch-action: none;
+      cursor: crosshair;
+      display: block;
+      width: 100%;
+      height: 140px;
+    }
+
+    /* Toast */
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translate(-50%, 14px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-anim {
+      animation: slideUpFade 0.22s ease forwards;
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-start py-4 px-3 gap-3">
+
+  <!-- TOP DESIGN SWITCHER BAR -->
+  <header class="w-full max-w-xl bg-white/85 backdrop-blur-md border border-[#d9cfc0] rounded-2xl p-2 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-2">
+    <div class="flex items-center gap-2 px-2">
+      <span class="text-lg">📓</span>
+      <div class="leading-tight">
+        <div class="text-xs font-bold uppercase tracking-wider text-[#6b5340]">Interactive Prototype</div>
+        <div class="text-[11px] text-[#786a5c]">Switch designs live &amp; test all features</div>
+      </div>
+    </div>
+    <div class="flex items-center bg-[#efe8dc] p-1 rounded-xl w-full sm:w-auto">
+      <button id="btn-design-1" onclick="setDesign(1)" class="flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-[#6b5340] text-white shadow-sm">
+        Design 1: Modern Planner
+      </button>
+      <button id="btn-design-2" onclick="setDesign(2)" class="flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-[#5c4d3f] hover:text-[#2c241d]">
+        Design 2: Artisanal Journal
+      </button>
+    </div>
+  </header>
+
+  <!-- PHONE FRAME -->
+  <main id="phone-frame" class="phone-frame design-1" data-theme="warm">
+
+    <!-- Status Bar & Dynamic Island -->
+    <div class="px-6 pt-1 pb-1 flex items-center justify-between text-[11px] font-semibold select-none" style="color: var(--app-text);">
+      <span>9:41</span>
+      <div class="notch"><div class="notch-cam"></div></div>
+      <div class="flex items-center gap-1.5">
+        <span id="offline-indicator-dot" class="inline-block w-2 h-2 rounded-full bg-emerald-500" title="Offline Backup Ready"></span>
+        <span>5G</span>
+        <svg class="w-4 h-3" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="1" y="2" width="18" height="10" rx="2.5"></rect>
+          <rect x="3.5" y="4.5" width="12" height="5" rx="1" fill="currentColor" stroke="none"></rect>
+          <path d="M21 5.5v3"></path>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Spiral Rings (visible in Design 2) -->
+    <div class="spiral-strip" aria-hidden="true">
+      <div class="spiral-ring"></div><div class="spiral-ring"></div><div class="spiral-ring"></div>
+      <div class="spiral-ring"></div><div class="spiral-ring"></div><div class="spiral-ring"></div>
+      <div class="spiral-ring"></div><div class="spiral-ring"></div><div class="spiral-ring"></div>
+    </div>
+
+    <!-- SCROLLABLE SCREEN CONTENT -->
+    <div id="screen-container" class="flex-1 overflow-y-auto phone-scroll px-4 pb-24 pt-2 relative">
+
+      <!-- ========================================================= -->
+      <!-- TAB 1: HOME / DAILY PLANNER                               -->
+      <!-- ========================================================= -->
+      <section id="tab-planner" class="space-y-3">
+        <!-- Header & Language Switch -->
+        <div class="app-header pb-2 flex items-center justify-between gap-2">
+          <div>
+            <h1 id="t-planner-title" class="text-lg font-bold tracking-tight">Daily Planner</h1>
+            <p id="t-planner-date" class="text-xs font-medium" style="color: var(--app-muted);">ታህሳስ 19, 2019 · Mon, Dec 28</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="doodle-badge" style="color: var(--app-accent);" title="Artisanal accent">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"></path>
+              </svg>
+            </span>
+            <button onclick="toggleLanguage()" id="lang-btn" class="px-2.5 py-1 rounded-full text-[11px] font-bold border transition" style="background: var(--app-surface); border-color: var(--app-border); color: var(--app-accent);">
+              EN / አማ
+            </button>
+          </div>
+        </div>
+
+        <!-- Dual Calendar Toggle -->
+        <div class="flex items-center justify-between p-1 rounded-xl border" style="background: var(--app-surface-alt); border-color: var(--app-border);">
+          <button id="cal-et-btn" onclick="setCalendar('eth')" class="flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition" style="background: var(--app-surface); color: var(--app-text); box-shadow: 0 1px 3px rgba(0,0,0,0.08);">
+            ታህሳስ 19, 2019
+          </button>
+          <button id="cal-gr-btn" onclick="setCalendar('greg')" class="flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition" style="color: var(--app-muted);">
+            Dec 28, 2026
+          </button>
+        </div>
+
+        <!-- Interactive 7-Day Planner Strip (Plan Next Days) -->
+        <div id="week-strip" class="flex items-center justify-between gap-1 px-1 py-1 text-center text-[10px] overflow-x-auto" style="color: var(--app-muted);"></div>
+
+        <!-- Search Bar -->
+        <div class="relative">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 opacity-60" style="color: var(--app-muted);">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+          </span>
+          <input id="search-input" type="text" oninput="renderTasks()" placeholder="Search tasks, notes, people..." class="w-full pl-9 pr-8 py-2 rounded-xl text-xs border focus:outline-none focus:ring-2" style="background: var(--app-surface); border-color: var(--app-border); color: var(--app-text); --tw-ring-color: var(--app-accent);" />
+          <button id="search-clear" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-xs px-1.5 py-0.5 rounded-full opacity-70 hover:opacity-100">✕</button>
+        </div>
+
+        <!-- Task Filter Pills -->
+        <div class="flex items-center justify-between text-[11px] px-0.5">
+          <span id="task-summary" class="font-medium" style="color: var(--app-muted);">4 tasks today</span>
+          <button onclick="switchTab('add')" class="font-semibold hover:underline" style="color: var(--app-accent);">+ <span id="t-quick-add">Add Task</span></button>
+        </div>
+
+        <!-- Task List -->
+        <div id="task-list" class="space-y-2.5"></div>
+
+        <!-- Tomorrow Preview (when tasks postponed) -->
+        <div id="tomorrow-section" class="hidden pt-2">
+          <div class="text-[11px] font-bold uppercase tracking-wider mb-1.5 px-1" style="color: var(--app-muted);">
+            <span id="t-tomorrow-label">Postponed to Tomorrow</span>
+          </div>
+          <div id="tomorrow-list" class="space-y-2 opacity-80"></div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- TAB 2: ADD TASK / EVENT (NO-PEN INPUT)                    -->
+      <!-- ========================================================= -->
+      <section id="tab-add" class="hidden space-y-3">
+        <div class="flex items-center justify-between pb-1">
+          <div>
+            <h2 id="t-add-title" class="text-lg font-bold tracking-tight">New Event / Task</h2>
+            <p class="text-[11px]" style="color: var(--app-muted);">No stylus needed — draw, type, or speak</p>
+          </div>
+          <button onclick="saveTask()" class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white shadow-sm active:scale-95 transition" style="background: var(--app-accent);">
+            <span id="t-save-btn">Save</span>
+          </button>
+        </div>
+
+        <!-- Input Mode Tabs -->
+        <div class="grid grid-cols-3 gap-1 p-1 rounded-xl border" style="background: var(--app-surface-alt); border-color: var(--app-border);">
+          <button id="mode-draw" onclick="setInputMode('draw')" class="py-1.5 rounded-lg text-[11px] font-semibold transition flex items-center justify-center gap-1" style="background: var(--app-surface); color: var(--app-text);">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+            Draw
+          </button>
+          <button id="mode-type" onclick="setInputMode('type')" class="py-1.5 rounded-lg text-[11px] font-semibold transition flex items-center justify-center gap-1" style="color: var(--app-muted);">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8"></path></svg>
+            Type
+          </button>
+          <button id="mode-voice" onclick="setInputMode('voice')" class="py-1.5 rounded-lg text-[11px] font-semibold transition flex items-center justify-center gap-1" style="color: var(--app-muted);">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
+            Voice
+          </button>
+        </div>
+        <!-- Simulated Voice Input Box -->
+        <div id="voice-box" class="hidden rounded-2xl border p-4 text-center space-y-2" style="background: var(--app-surface); border-color: var(--app-border);">
+          <button type="button" onclick="simulateVoice()" id="voice-mic-btn" class="w-14 h-14 mx-auto rounded-full flex items-center justify-center text-white shadow-md active:scale-95 transition" style="background: var(--app-accent);">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="22"></line>
+            </svg>
+          </button>
+          <p id="voice-status" class="text-xs font-medium" style="color: var(--app-muted);">Tap mic to dictate a task (simulated)</p>
+        </div>
+
+        <!-- Hidden Editing ID -->
+        <input type="hidden" id="editing-task-id" value="" />
+
+        <!-- Task Title Input -->
+        <div class="rounded-2xl border p-3 space-y-1.5" style="background: var(--app-surface); border-color: var(--app-border);">
+          <label id="t-what-planning" for="task-title-input" class="block text-[11px] font-bold uppercase tracking-wider" style="color: var(--app-muted);">What are you planning?</label>
+          <input id="task-title-input" type="text" placeholder="e.g., Lunch meeting with Sarah" class="w-full bg-transparent text-sm font-semibold focus:outline-none" style="color: var(--app-text);" />
+        </div>
+
+        <!-- Finger Drawing Canvas Box -->
+        <div id="draw-box" class="rounded-2xl border p-2.5 space-y-1.5" style="background: var(--app-paper-bg); border-color: var(--app-border);">
+          <div class="flex items-center justify-between text-[10px] font-semibold" style="color: var(--app-muted);">
+            <span>Finger-draw note</span>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="undoCanvas()" class="hover:underline">Undo</button>
+              <button type="button" onclick="clearCanvas()" class="hover:underline text-red-500">Clear</button>
+            </div>
+          </div>
+          <canvas id="draw-canvas" class="rounded-xl border border-dashed lined-paper" style="border-color: var(--app-border);"></canvas>
+        </div>
+
+        <!-- Type-to-Handwriting Preview Box -->
+        <div id="type-preview-box" class="hidden rounded-2xl border p-3 lined-paper min-h-[84px] flex items-center" style="border-color: var(--app-border);">
+          <p id="type-preview-text" class="font-hand text-2xl leading-snug" style="color: var(--app-text);">Your task here...</p>
+        </div>
+
+        <!-- Date, Time & Repeat -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-2xl border p-2.5 space-y-1" style="background: var(--app-surface); border-color: var(--app-border);">
+            <label for="task-day-input" class="block text-[10px] font-bold uppercase" style="color: var(--app-muted);">Day</label>
+            <select id="task-day-input" class="w-full bg-transparent text-xs font-semibold focus:outline-none" style="color: var(--app-text);"></select>
+          </div>
+          <div class="rounded-2xl border p-2.5 space-y-1" style="background: var(--app-surface); border-color: var(--app-border);">
+            <label for="task-time-input" class="block text-[10px] font-bold uppercase" style="color: var(--app-muted);">Time</label>
+            <input id="task-time-input" type="time" class="w-full bg-transparent text-xs font-semibold focus:outline-none" style="color: var(--app-text);" />
+          </div>
+          <div class="rounded-2xl border p-2.5 space-y-1" style="background: var(--app-surface); border-color: var(--app-border);">
+            <label for="task-repeat-input" class="block text-[10px] font-bold uppercase" style="color: var(--app-muted);">Repeat</label>
+            <select id="task-repeat-input" class="w-full bg-transparent text-xs font-semibold focus:outline-none" style="color: var(--app-text);">
+              <option value="">Once</option>
+              <option value="Every day">Every day</option>
+              <option value="Every Monday">Every Monday</option>
+              <option value="Weekdays">Weekdays</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- With Who? -->
+        <div class="rounded-2xl border p-3 space-y-2" style="background: var(--app-surface); border-color: var(--app-border);">
+          <div id="t-with-who" class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--app-muted);">With who?</div>
+          <div id="person-chips" class="flex flex-wrap gap-1.5">
+            <button type="button" data-person="Sarah" onclick="togglePersonChip('Sarah')" class="person-chip px-2.5 py-1 rounded-full text-xs font-medium border transition">+ Sarah</button>
+            <button type="button" data-person="Dawit" onclick="togglePersonChip('Dawit')" class="person-chip px-2.5 py-1 rounded-full text-xs font-medium border transition">+ Dawit</button>
+            <button type="button" data-person="Family" onclick="togglePersonChip('Family')" class="person-chip px-2.5 py-1 rounded-full text-xs font-medium border transition">+ Family</button>
+          </div>
+          <div class="flex gap-1.5 pt-1">
+            <input id="custom-person-input" type="text" placeholder="Add another person..." class="flex-1 px-2.5 py-1.5 rounded-xl text-xs border bg-transparent focus:outline-none" style="border-color: var(--app-border); color: var(--app-text);" />
+            <button type="button" onclick="addCustomPerson()" class="px-3 py-1.5 rounded-xl text-xs font-semibold" style="background: var(--app-accent-soft); color: var(--app-accent);">Add</button>
+          </div>
+        </div>
+
+        <!-- Reminder Toggle -->
+        <div class="rounded-2xl p-3 border flex items-center justify-between" style="background: var(--app-surface); border-color: var(--app-border);">
+          <div class="flex items-center gap-2.5">
+            <span class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: var(--app-accent-soft); color: var(--app-accent);">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+              </svg>
+            </span>
+            <div>
+              <div class="text-xs font-semibold">Reminder</div>
+              <div class="text-[11px]" style="color: var(--app-muted);">15 minutes before task</div>
+            </div>
+          </div>
+          <div id="reminder-toggle" onclick="toggleReminder()" class="switch-track active">
+            <div class="switch-thumb"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- TAB 3: END-OF-DAY REFLECTION                              -->
+      <!-- ========================================================= -->
+      <section id="tab-reflection" class="hidden space-y-3">
+        <div class="pb-1">
+          <div class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--app-accent);">Evening Reflection · 09:00 PM</div>
+          <h2 id="t-reflect-title" class="text-lg font-bold tracking-tight">How did your day feel?</h2>
+          <p class="text-[11px]" style="color: var(--app-muted);">Express your overall feeling at the end of the day</p>
+        </div>
+
+        <!-- Theme-Adaptive Mood Icons -->
+        <div class="grid grid-cols-5 gap-1.5">
+          <button type="button" data-mood="Joyful" onclick="selectMood('Joyful', 5)" class="mood-btn flex flex-col items-center gap-1 py-2.5 px-1 rounded-2xl border transition">
+            <svg class="w-7 h-7" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <circle cx="16" cy="16" r="13" fill="var(--app-accent-soft)" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M10.5 13.2c.6-1.2 2.4-1.2 3 0M18.5 13.2c.6-1.2 2.4-1.2 3 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M10.5 18.5c1.5 3.2 9.5 3.2 11 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <span class="text-[10px] font-semibold">Joyful</span>
+          </button>
+          <button type="button" data-mood="Calm" onclick="selectMood('Calm', 4)" class="mood-btn flex flex-col items-center gap-1 py-2.5 px-1 rounded-2xl border transition">
+            <svg class="w-7 h-7" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <circle cx="16" cy="16" r="13" fill="var(--app-accent-soft)" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M10.5 13.5c.8.8 2.2.8 3 0M18.5 13.5c.8.8 2.2.8 3 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M11.5 19.2c2.2 1.8 6.8 1.8 9 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <span class="text-[10px] font-semibold">Calm</span>
+          </button>
+          <button type="button" data-mood="Productive" onclick="selectMood('Productive', 3)" class="mood-btn flex flex-col items-center gap-1 py-2.5 px-1 rounded-2xl border transition">
+            <svg class="w-7 h-7" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <circle cx="16" cy="16" r="13" fill="var(--app-accent-soft)" stroke="currentColor" stroke-width="1.8"/>
+              <circle cx="11.8" cy="13.2" r="1.4" fill="currentColor"/>
+              <circle cx="20.2" cy="13.2" r="1.4" fill="currentColor"/>
+              <path d="M12 19.4c1.8 1.2 6.2 1.2 8 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <span class="text-[10px] font-semibold">Focused</span>
+          </button>
+          <button type="button" data-mood="Exhausted" onclick="selectMood('Exhausted', 2)" class="mood-btn flex flex-col items-center gap-1 py-2.5 px-1 rounded-2xl border transition">
+            <svg class="w-7 h-7" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <circle cx="16" cy="16" r="13" fill="var(--app-accent-soft)" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M10.2 13.8h3.4M18.4 13.8h3.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M11.5 20.5c1.5-1.5 7.5-1.5 9 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <span class="text-[10px] font-semibold">Tired</span>
+          </button>
+          <button type="button" data-mood="Challenging" onclick="selectMood('Challenging', 1)" class="mood-btn flex flex-col items-center gap-1 py-2.5 px-1 rounded-2xl border transition">
+            <svg class="w-7 h-7" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <circle cx="16" cy="16" r="13" fill="var(--app-accent-soft)" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M10.5 12.2l2.8 1.5M21.5 12.2l-2.8 1.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M11.2 21c1.8-2.4 7.8-2.4 9.6 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <span class="text-[10px] font-semibold">Heavy</span>
+          </button>
+        </div>
+
+        <!-- Lined Journal Writing Space -->
+        <div class="journal-card rounded-2xl border p-3 space-y-1.5" style="background: var(--app-surface); border-color: var(--app-border);">
+          <label id="t-why-label" for="reflection-text" class="block text-xs font-bold" style="color: var(--app-accent);">Why? / What's on your mind?</label>
+          <textarea id="reflection-text" rows="5" placeholder="Write freely about your day..." class="w-full lined-paper font-hand text-xl p-2 rounded-xl border border-dashed focus:outline-none resize-none" style="border-color: var(--app-border); color: var(--app-text);"></textarea>
+          <button type="button" onclick="saveReflection()" class="w-full py-2.5 rounded-xl text-xs font-bold text-white shadow-sm active:scale-[0.99] transition" style="background: var(--app-accent);">
+            <span id="t-save-reflect">Save Reflection to Journal</span>
+          </button>
+        </div>
+
+        <!-- Saved Reflections -->
+        <div class="space-y-2 pt-1">
+          <div class="text-[11px] font-bold uppercase tracking-wider px-1" style="color: var(--app-muted);">Recent Entries</div>
+          <div id="saved-reflections-list" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- TAB 4: WEEKLY INSIGHTS & SETTINGS                         -->
+      <!-- ========================================================= -->
+      <section id="tab-insights" class="hidden space-y-3">
+        <div class="pb-1">
+          <h2 id="t-insights-title" class="text-lg font-bold tracking-tight">Weekly Insights &amp; Settings</h2>
+          <p class="text-[11px]" style="color: var(--app-muted);">Your weekly mood curve and app preferences</p>
+        </div>
+
+        <!-- Weekly Mood Chart Card -->
+        <div class="rounded-2xl border p-3 space-y-2" style="background: var(--app-surface); border-color: var(--app-border);">
+          <div class="flex items-center justify-between">
+            <div class="text-xs font-bold">Weekly Mood Trend</div>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full" style="background: var(--app-accent-soft); color: var(--app-accent);">This week</span>
+          </div>
+          <svg id="mood-chart" viewBox="0 0 320 112" class="w-full h-auto overflow-visible" aria-label="Weekly mood chart"></svg>
+        </div>
+
+        <!-- App Settings -->
+        <div class="rounded-2xl border p-3 space-y-3" style="background: var(--app-surface); border-color: var(--app-border);">
+          <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--app-muted);">App Settings</div>
+
+          <!-- Privacy Lock -->
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold">Privacy Lock</div>
+              <div class="text-[10px]" style="color: var(--app-muted);">PIN / Biometric lock (demo PIN: 1234)</div>
+            </div>
+            <div id="privacy-toggle" onclick="togglePrivacyLock()" class="switch-track">
+              <div class="switch-thumb"></div>
+            </div>
+          </div>
+
+          <!-- Offline Backup -->
+          <div class="flex items-center justify-between gap-2 pt-2 border-t" style="border-color: var(--app-border);">
+            <div>
+              <div class="text-xs font-semibold">Offline Backup</div>
+              <div id="offline-status-text" class="text-[10px] text-emerald-600 font-medium">Synced &amp; works 100% offline</div>
+            </div>
+            <div id="offline-toggle" onclick="toggleOfflineBackup()" class="switch-track active">
+              <div class="switch-thumb"></div>
+            </div>
+          </div>
+
+          <!-- Theme Switcher -->
+          <div class="pt-2 border-t space-y-2" style="border-color: var(--app-border);">
+            <div class="text-xs font-semibold">Theme</div>
+            <div class="grid grid-cols-5 gap-1.5">
+              <button type="button" data-theme-btn="warm" onclick="setTheme('warm')" class="theme-btn py-2 px-1 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition">
+                <span class="w-4 h-4 rounded-full border border-black/15" style="background:#f6f2ea;"></span>
+                Warm
+              </button>
+              <button type="button" data-theme-btn="light" onclick="setTheme('light')" class="theme-btn py-2 px-1 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition">
+                <span class="w-4 h-4 rounded-full border border-black/15" style="background:#f4f5f7;"></span>
+                Light
+              </button>
+              <button type="button" data-theme-btn="dark" onclick="setTheme('dark')" class="theme-btn py-2 px-1 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition">
+                <span class="w-4 h-4 rounded-full border border-white/20" style="background:#181614;"></span>
+                Dark
+              </button>
+              <button type="button" data-theme-btn="earth" onclick="setTheme('earth')" class="theme-btn py-2 px-1 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition">
+                <span class="w-4 h-4 rounded-full border border-black/15" style="background:#4c6244;"></span>
+                Earth
+              </button>
+              <button type="button" data-theme-btn="espresso" onclick="setTheme('espresso')" class="theme-btn py-2 px-1 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 transition">
+                <span class="w-4 h-4 rounded-full border border-white/20" style="background:#2f241d;"></span>
+                Espresso
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- BOTTOM NAVIGATION BAR -->
+    <nav class="absolute bottom-0 inset-x-0 border-t px-2 py-2 flex items-center justify-around backdrop-blur-md z-20" style="background: var(--app-nav-bg); border-color: var(--app-border);">
+      <button onclick="switchTab('planner')" data-nav="planner" class="nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition" style="color: var(--app-accent);">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
+        <span id="nav-planner">Planner</span>
+      </button>
+      <button onclick="switchTab('add')" data-nav="add" class="nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-semibold transition" style="color: var(--app-muted);">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v8M8 12h8"></path></svg>
+        <span id="nav-add">Add</span>
+      </button>
+      <button onclick="switchTab('reflection')" data-nav="reflection" class="nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-semibold transition" style="color: var(--app-muted);">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+        <span id="nav-reflect">Reflect</span>
+      </button>
+      <button onclick="switchTab('insights')" data-nav="insights" class="nav-btn flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-semibold transition" style="color: var(--app-muted);">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"></path><path d="M7 16v-5"></path><path d="M12 16V8"></path><path d="M17 16v-7"></path></svg>
+        <span id="nav-insights">Insights</span>
+      </button>
+    </nav>
+
+    <!-- TOAST NOTIFICATION (UNDO / FEEDBACK) -->
+    <div id="toast" class="hidden toast-anim absolute bottom-20 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-lg flex items-center gap-3 whitespace-nowrap" style="background: #2b241d;">
+      <span id="toast-msg">Saved!</span>
+      <button id="toast-undo-btn" onclick="undoDelete()" class="hidden text-amber-300 underline font-bold">Undo</button>
+    </div>
+
+    <!-- PRIVACY LOCK SCREEN OVERLAY -->
+    <div id="lock-overlay" class="hidden absolute inset-0 z-50 flex flex-col items-center justify-center p-6 text-center backdrop-blur-lg" style="background: var(--app-bg);">
+      <div class="w-14 h-14 rounded-2xl flex items-center justify-center mb-3 shadow-sm" style="background: var(--app-accent-soft); color: var(--app-accent);">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+        </svg>
+      </div>
+      <h3 class="text-lg font-bold">Journal Locked</h3>
+      <p class="text-xs mb-4" style="color: var(--app-muted);">Enter demo PIN <strong class="font-bold">1234</strong> to unlock</p>
+      <div id="pin-dots" class="flex gap-3 mb-5">
+        <span class="w-3.5 h-3.5 rounded-full border-2" style="border-color: var(--app-accent);"></span>
+        <span class="w-3.5 h-3.5 rounded-full border-2" style="border-color: var(--app-accent);"></span>
+        <span class="w-3.5 h-3.5 rounded-full border-2" style="border-color: var(--app-accent);"></span>
+        <span class="w-3.5 h-3.5 rounded-full border-2" style="border-color: var(--app-accent);"></span>
+      </div>
+      <div class="grid grid-cols-3 gap-2.5 w-52">
+        <button onclick="enterPin('1')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">1</button>
+        <button onclick="enterPin('2')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">2</button>
+        <button onclick="enterPin('3')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">3</button>
+        <button onclick="enterPin('4')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">4</button>
+        <button onclick="enterPin('5')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">5</button>
+        <button onclick="enterPin('6')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">6</button>
+        <button onclick="enterPin('7')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">7</button>
+        <button onclick="enterPin('8')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">8</button>
+        <button onclick="enterPin('9')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">9</button>
+        <button onclick="clearPin()" class="py-3 rounded-xl font-semibold text-xs border" style="background: var(--app-surface-alt); border-color: var(--app-border);">Clear</button>
+        <button onclick="enterPin('0')" class="py-3 rounded-xl font-bold text-sm border" style="background: var(--app-surface); border-color: var(--app-border);">0</button>
+        <button onclick="unlockDemo()" class="py-3 rounded-xl font-semibold text-xs text-white" style="background: var(--app-accent);">Skip</button>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // STATE
+    // =========================================================================
+    let state = {
+      design: 1,
+      lang: 'en', // 'en' | 'am'
+      calendar: 'eth', // 'eth' | 'greg'
+      theme: 'warm',
+      activeTab: 'planner',
+      selectedDayOffset: 0, // 0 = Today (Dec 28 / ታህሳስ 19)
+      inputMode: 'draw',
+      reminderOn: true,
+      offlineBackup: true,
+      selectedPeople: [],
+      selectedMood: { name: 'Calm', score: 4 },
+      pinInput: '',
+      lastDeleted: null,
+      days: [
+        { offset: 0, enShort: 'Mon', amShort: 'ሰኞ', gregLabel: 'Dec 28', ethLabel: 'ታህሳስ 19', gregNum: 28, ethNum: 19, gregFull: 'Monday, Dec 28, 2026', ethFull: 'ታህሳስ 19, 2019' },
+        { offset: 1, enShort: 'Tue', amShort: 'ማክ', gregLabel: 'Dec 29', ethLabel: 'ታህሳስ 20', gregNum: 29, ethNum: 20, gregFull: 'Tuesday, Dec 29, 2026', ethFull: 'ታህሳስ 20, 2019' },
+        { offset: 2, enShort: 'Wed', amShort: 'ረቡ', gregLabel: 'Dec 30', ethLabel: 'ታህሳስ 21', gregNum: 30, ethNum: 21, gregFull: 'Wednesday, Dec 30, 2026', ethFull: 'ታህሳስ 21, 2019' },
+        { offset: 3, enShort: 'Thu', amShort: 'ሐሙ', gregLabel: 'Dec 31', ethLabel: 'ታህሳስ 22', gregNum: 31, ethNum: 22, gregFull: 'Thursday, Dec 31, 2026', ethFull: 'ታህሳስ 22, 2019' },
+        { offset: 4, enShort: 'Fri', amShort: 'አር', gregLabel: 'Jan 1',  ethLabel: 'ታህሳስ 23', gregNum: 1,  ethNum: 23, gregFull: 'Friday, Jan 1, 2027',    ethFull: 'ታህሳስ 23, 2019' },
+        { offset: 5, enShort: 'Sat', amShort: 'ቅዳ', gregLabel: 'Jan 2',  ethLabel: 'ታህሳስ 24', gregNum: 2,  ethNum: 24, gregFull: 'Saturday, Jan 2, 2027',  ethFull: 'ታህሳስ 24, 2019' },
+        { offset: 6, enShort: 'Sun', amShort: 'እሁ', gregLabel: 'Jan 3',  ethLabel: 'ታህሳስ 25', gregNum: 3,  ethNum: 25, gregFull: 'Sunday, Jan 3, 2027',    ethFull: 'ታህሳስ 25, 2019' }
+      ],
+      tasks: [
+        {
+          id: 't1',
+          title: 'Morning Coffee & Review',
+          time: '09:00',
+          dayOffset: 0,
+          repeat: '',
+          people: [],
+          reminder: true,
+          done: true,
+          postponed: false
+        },
+        {
+          id: 't2',
+          title: 'Weekly Project Sync',
+          time: '11:00',
+          dayOffset: 0,
+          repeat: 'Every Monday',
+          people: ['Sarah', 'Dawit'],
+          reminder: true,
+          done: false,
+          postponed: false
+        },
+        {
+          id: 't3',
+          title: 'Buy coffee beans (Mercato)',
+          time: '',
+          dayOffset: 0,
+          repeat: '',
+          people: [],
+          reminder: false,
+          done: false,
+          postponed: false
+        },
+        {
+          id: 't4',
+          title: 'Family dinner & catch-up',
+          time: '19:30',
+          dayOffset: 0,
+          repeat: '',
+          people: ['Family'],
+          reminder: true,
+          done: false,
+          postponed: false
+        },
+        {
+          id: 't5',
+          title: 'Draft next week goals',
+          time: '10:00',
+          dayOffset: 1,
+          repeat: '',
+          people: [],
+          reminder: true,
+          done: false,
+          postponed: false
+        }
+      ],
+      reflections: [
+        {
+          id: 'r1',
+          dateLabel: 'ታህሳስ 18 / Dec 27',
+          mood: 'Joyful',
+          score: 5,
+          text: 'Wrapped up the planner ideas with Sarah. Evening was quiet and peaceful.'
+        }
+      ],
+      weeklyScores: [3.2, 3.8, 4.4, 3.5, 4.7, 4.1, 4.0]
+    };
+
+    function getMoodSvg(moodName, sizeClass = 'w-4 h-4') {
+      const inner = {
+        Joyful: '<path d="M10.5 13.2c.6-1.2 2.4-1.2 3 0M18.5 13.2c.6-1.2 2.4-1.2 3 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M10.5 18.5c1.5 3.2 9.5 3.2 11 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+        Calm: '<path d="M10.5 13.5c.8.8 2.2.8 3 0M18.5 13.5c.8.8 2.2.8 3 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M11.5 19.2c2.2 1.8 6.8 1.8 9 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+        Productive: '<circle cx="11.8" cy="13.2" r="1.4" fill="currentColor"/><circle cx="20.2" cy="13.2" r="1.4" fill="currentColor"/><path d="M12 19.4c1.8 1.2 6.2 1.2 8 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+        Exhausted: '<path d="M10.2 13.8h3.4M18.4 13.8h3.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M11.5 20.5c1.5-1.5 7.5-1.5 9 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+        Challenging: '<path d="M10.5 12.2l2.8 1.5M21.5 12.2l-2.8 1.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M11.2 21c1.8-2.4 7.8-2.4 9.6 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
+      }[moodName] || '<circle cx="11.8" cy="13.2" r="1.4" fill="currentColor"/><circle cx="20.2" cy="13.2" r="1.4" fill="currentColor"/><path d="M12 19.4c1.8 1.2 6.2 1.2 8 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+      return `<svg class="${sizeClass} shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="var(--app-accent-soft)" stroke="currentColor" stroke-width="1.8"/>${inner}</svg>`;
+    }
+
+    const i18n = {
+      en: {
+        plannerTitle: 'Daily Planner',
+        quickAdd: 'Add Task',
+        tomorrowLabel: 'Postponed to Tomorrow',
+        addTitle: 'New Event / Task',
+        save: 'Save',
+        whatPlanning: 'What are you planning?',
+        withWho: 'With who?',
+        reflectTitle: 'How did your day feel?',
+        whyLabel: "Why? / What's on your mind?",
+        saveReflect: 'Save Reflection to Journal',
+        insightsTitle: 'Weekly Insights & Settings',
+        navPlanner: 'Planner',
+        navAdd: 'Add',
+        navReflect: 'Reflect',
+        navInsights: 'Insights',
+        searchPlaceholder: 'Search tasks, notes, people...'
+      },
+      am: {
+        plannerTitle: 'የቀን እቅድ',
+        quickAdd: 'ተግባር ጨምር',
+        tomorrowLabel: 'ለነገ የተላለፉ',
+        addTitle: 'አዲስ ተግባር / ቀጠሮ',
+        save: 'አስቀምጥ',
+        whatPlanning: 'ምን ለማቀድ አስበዋል?',
+        withWho: 'ከማን ጋር?',
+        reflectTitle: 'ዛሬ ምን ተሰማዎት?',
+        whyLabel: 'ለምን? / በሀሳብዎ ያለውን ይጻፉ',
+        saveReflect: 'ሀሳቡን አስቀምጥ',
+        insightsTitle: 'ሳምንታዊ ግምገማ እና ቅንብር',
+        navPlanner: 'እቅድ',
+        navAdd: 'ጨምር',
+        navReflect: 'ስሜት',
+        navInsights: 'ግምገማ',
+        searchPlaceholder: 'ተግባሮችን፣ ማስታወሻዎችን ይፈልጉ...'
+      }
+    };
+
+    // =========================================================================
+    // DESIGN SWITCHER
+    // =========================================================================
+    function setDesign(num) {
+      state.design = num;
+      const frame = document.getElementById('phone-frame');
+      frame.classList.remove('design-1', 'design-2');
+      frame.classList.add('design-' + num);
+
+      const b1 = document.getElementById('btn-design-1');
+      const b2 = document.getElementById('btn-design-2');
+      if (num === 1) {
+        b1.className = 'flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-[#6b5340] text-white shadow-sm';
+        b2.className = 'flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-[#5c4d3f] hover:text-[#2c241d]';
+      } else {
+        b2.className = 'flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-[#4c6244] text-white shadow-sm';
+        b1.className = 'flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-[#5c4d3f] hover:text-[#2c241d]';
+      }
+      renderTasks();
+      showToast(num === 1 ? 'Design 1: Modern Planner' : 'Design 2: Artisanal Journal');
+    }
+
+    // =========================================================================
+    // TABS & NAVIGATION
+    // =========================================================================
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ['planner', 'add', 'reflection', 'insights'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+      });
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isActive = btn.dataset.nav === tab;
+        btn.style.color = isActive ? 'var(--app-accent)' : 'var(--app-muted)';
+        btn.style.fontWeight = isActive ? '700' : '600';
+      });
+      document.getElementById('screen-container').scrollTop = 0;
+
+      if (tab === 'add') {
+        setTimeout(resizeCanvas, 30);
+      } else if (tab === 'insights') {
+        renderMoodChart();
+      }
+    }
+
+    // =========================================================================
+    // LANGUAGE & CALENDAR
+    // =========================================================================
+    function toggleLanguage() {
+      state.lang = state.lang === 'en' ? 'am' : 'en';
+      const dict = i18n[state.lang];
+      document.getElementById('t-planner-title').textContent = dict.plannerTitle;
+      document.getElementById('t-quick-add').textContent = dict.quickAdd;
+      document.getElementById('t-tomorrow-label').textContent = dict.tomorrowLabel;
+      document.getElementById('t-add-title').textContent = dict.addTitle;
+      document.getElementById('t-save-btn').textContent = dict.save;
+      document.getElementById('t-what-planning').textContent = dict.whatPlanning;
+      document.getElementById('t-with-who').textContent = dict.withWho;
+      document.getElementById('t-reflect-title').textContent = dict.reflectTitle;
+      document.getElementById('t-why-label').textContent = dict.whyLabel;
+      document.getElementById('t-save-reflect').textContent = dict.saveReflect;
+      document.getElementById('t-insights-title').textContent = dict.insightsTitle;
+      document.getElementById('nav-planner').textContent = dict.navPlanner;
+      document.getElementById('nav-add').textContent = dict.navAdd;
+      document.getElementById('nav-reflect').textContent = dict.navReflect;
+      document.getElementById('nav-insights').textContent = dict.navInsights;
+      document.getElementById('search-input').placeholder = dict.searchPlaceholder;
+      showToast(state.lang === 'am' ? 'ቋንቋ: አማርኛ' : 'Language: English');
+    }
+
+    function setCalendar(cal) {
+      state.calendar = cal;
+      const etBtn = document.getElementById('cal-et-btn');
+      const grBtn = document.getElementById('cal-gr-btn');
+
+      if (cal === 'eth') {
+        etBtn.style.background = 'var(--app-surface)';
+        etBtn.style.color = 'var(--app-text)';
+        etBtn.style.boxShadow = '0 1px 3px rgba(0,0,0,0.08)';
+        grBtn.style.background = 'transparent';
+        grBtn.style.color = 'var(--app-muted)';
+        grBtn.style.boxShadow = 'none';
+      } else {
+        grBtn.style.background = 'var(--app-surface)';
+        grBtn.style.color = 'var(--app-text)';
+        grBtn.style.boxShadow = '0 1px 3px rgba(0,0,0,0.08)';
+        etBtn.style.background = 'transparent';
+        etBtn.style.color = 'var(--app-muted)';
+        etBtn.style.boxShadow = 'none';
+      }
+      renderWeekStrip();
+      populateDaySelect();
+      updateSelectedDateHeader();
+    }
+
+    function updateSelectedDateHeader() {
+      const day = state.days[state.selectedDayOffset] || state.days[0];
+      const dateEl = document.getElementById('t-planner-date');
+      const etBtn = document.getElementById('cal-et-btn');
+      const grBtn = document.getElementById('cal-gr-btn');
+      etBtn.textContent = day.ethFull;
+      grBtn.textContent = day.gregFull.replace(/^[A-Za-z]+,\s*/, '');
+      dateEl.textContent = state.calendar === 'eth'
+        ? `${day.ethFull} · ${day.enShort}, ${day.gregLabel}`
+        : `${day.gregFull} · ${day.ethLabel}`;
+    }
+
+    function renderWeekStrip() {
+      const strip = document.getElementById('week-strip');
+      if (!strip) return;
+      strip.innerHTML = state.days.map(d => {
+        const isActive = d.offset === state.selectedDayOffset;
+        const label = state.calendar === 'eth' ? d.amShort : d.enShort;
+        const num = state.calendar === 'eth' ? d.ethNum : d.gregNum;
+        const count = state.tasks.filter(t => t.dayOffset === d.offset && !t.done).length;
+        return `
+          <button type="button" onclick="selectDay(${d.offset})"
+            class="flex-1 min-w-[44px] py-1.5 px-1 rounded-xl border transition flex flex-col items-center gap-0.5"
+            style="background: ${isActive ? 'var(--app-accent)' : 'var(--app-surface)'}; border-color: ${isActive ? 'var(--app-accent)' : 'var(--app-border)'}; color: ${isActive ? '#fff' : 'var(--app-text)'};">
+            <span class="text-[9px] font-medium opacity-85">${label}</span>
+            <span class="text-xs font-bold leading-none">${num}</span>
+            <span class="w-1.5 h-1.5 rounded-full mt-0.5" style="background: ${count > 0 ? (isActive ? '#fff' : 'var(--app-accent)') : 'transparent'};"></span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectDay(offset) {
+      state.selectedDayOffset = offset;
+      renderWeekStrip();
+      updateSelectedDateHeader();
+      renderTasks();
+      const daySelect = document.getElementById('task-day-input');
+      if (daySelect) daySelect.value = String(offset);
+    }
+
+    function populateDaySelect() {
+      const sel = document.getElementById('task-day-input');
+      if (!sel) return;
+      sel.innerHTML = state.days.map(d => {
+        const prefix = d.offset === 0 ? 'Today' : d.offset === 1 ? 'Tomorrow' : (state.calendar === 'eth' ? d.amShort : d.enShort);
+        const dateStr = state.calendar === 'eth' ? d.ethLabel : d.gregLabel;
+        return `<option value="${d.offset}">${prefix} · ${dateStr}</option>`;
+      }).join('');
+      sel.value = String(state.selectedDayOffset);
+    }
+
+    // =========================================================================
+    // TASKS: RENDER, FILTER, COMPLETE, EDIT, POSTPONE, DELETE + UNDO
+    // =========================================================================
+    function clearSearch() {
+      document.getElementById('search-input').value = '';
+      renderTasks();
+    }
+
+    function renderTasks() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      document.getElementById('search-clear').classList.toggle('hidden', !q);
+
+      const matches = task => {
+        if (!q) return true;
+        return task.title.toLowerCase().includes(q)
+          || (task.repeat && task.repeat.toLowerCase().includes(q))
+          || task.people.some(p => p.toLowerCase().includes(q));
+      };
+
+      const todayTasks = state.tasks.filter(t => (t.dayOffset ?? 0) === state.selectedDayOffset && matches(t));
+      const tomorrowTasks = state.tasks.filter(t => (t.dayOffset ?? 0) === state.selectedDayOffset + 1 && matches(t));
+
+      const remaining = todayTasks.filter(t => !t.done).length;
+      const dayLabel = state.selectedDayOffset === 0 ? 'today' : (state.selectedDayOffset === 1 ? 'tomorrow' : state.days[state.selectedDayOffset].gregLabel);
+      document.getElementById('task-summary').textContent =
+        `${todayTasks.length} task${todayTasks.length === 1 ? '' : 's'} ${dayLabel} · ${remaining} remaining`;
+
+      const listEl = document.getElementById('task-list');
+      if (todayTasks.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-6 text-xs rounded-2xl border border-dashed" style="border-color: var(--app-border); color: var(--app-muted);">No tasks planned for this day yet.</div>`;
+      } else {
+        listEl.innerHTML = todayTasks.map(task => renderTaskCard(task)).join('');
+      }
+
+      const tmwSec = document.getElementById('tomorrow-section');
+      const tmwList = document.getElementById('tomorrow-list');
+      if (tomorrowTasks.length > 0 && state.selectedDayOffset < state.days.length - 1) {
+        tmwSec.classList.remove('hidden');
+        document.getElementById('t-tomorrow-label').textContent = state.selectedDayOffset === 0 ? i18n[state.lang].tomorrowLabel : 'Next Day Preview';
+        tmwList.innerHTML = tomorrowTasks.map(task => renderTaskCard(task, true)).join('');
+      } else {
+        tmwSec.classList.add('hidden');
+      }
+      renderWeekStrip();
+    }
+
+    function clearSearch() {
+      document.getElementById('search-input').value = '';
+      renderTasks();
+    }
+
+    function renderTasks() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      document.getElementById('search-clear').classList.toggle('hidden', !q);
+
+      const matches = task => {
+        if (!q) return true;
+        return task.title.toLowerCase().includes(q)
+          || (task.repeat && task.repeat.toLowerCase().includes(q))
+          || task.people.some(p => p.toLowerCase().includes(q));
+      };
+
+      const todayTasks = state.tasks.filter(t => !t.postponed && matches(t));
+      const tomorrowTasks = state.tasks.filter(t => t.postponed && matches(t));
+
+      const remaining = todayTasks.filter(t => !t.done).length;
+      document.getElementById('task-summary').textContent =
+        `${todayTasks.length} task${todayTasks.length === 1 ? '' : 's'} · ${remaining} remaining`;
+
+      const listEl = document.getElementById('task-list');
+      if (todayTasks.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-6 text-xs rounded-2xl border border-dashed" style="border-color: var(--app-border); color: var(--app-muted);">No matching tasks found.</div>`;
+      } else {
+        listEl.innerHTML = todayTasks.map(task => renderTaskCard(task)).join('');
+      }
+
+      const tmwSec = document.getElementById('tomorrow-section');
+      const tmwList = document.getElementById('tomorrow-list');
+      if (tomorrowTasks.length > 0) {
+        tmwSec.classList.remove('hidden');
+        tmwList.innerHTML = tomorrowTasks.map(task => renderTaskCard(task, true)).join('');
+      } else {
+        tmwSec.classList.add('hidden');
+      }
+    }
+
+    function renderTaskCard(task, isTomorrow = false) {
+      const peopleHtml = task.people.map(p =>
+        `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium" style="background: var(--app-accent-soft); color: var(--app-accent);"><svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c0-4 4-6 8-6s8 2 8 6"></path></svg>With: ${p}</span>`
+      ).join('');
+      const repeatHtml = task.repeat
+        ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium" style="background: var(--app-surface-alt); color: var(--app-muted);"><svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"></path><path d="M3 11v-1a4 4 0 0 1 4-4h14"></path><path d="m7 22-4-4 4-4"></path><path d="M21 13v1a4 4 0 0 1-4 4H3"></path></svg>${task.repeat}</span>`
+        : '';
+      const timeHtml = task.time
+        ? `<span class="text-[11px] font-bold" style="color: var(--app-accent);">${formatTime(task.time)}</span>`
+        : `<span class="text-[10px] italic" style="color: var(--app-muted);">Anytime</span>`;
+      const reminderIcon = task.reminder ? `<span title="Reminder 15m before" style="color: var(--app-accent);"><svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg></span>` : '';
+
+      return `
+        <div class="task-card rounded-2xl p-3 transition">
+          <div class="flex items-start gap-2.5">
+            <button onclick="toggleDone('${task.id}')" class="mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition"
+              style="border-color: var(--app-accent); background: ${task.done ? 'var(--app-accent)' : 'transparent'}; color: #fff;">
+              ${task.done ? '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>' : ''}
+            </button>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">${timeHtml}${reminderIcon}</div>
+              </div>
+              <div class="task-title-text text-sm font-semibold leading-snug mt-0.5 ${task.done ? 'line-through opacity-55' : ''}">
+                ${escapeHtml(task.title)}
+              </div>
+              ${(repeatHtml || peopleHtml) ? `<div class="flex flex-wrap gap-1 mt-1.5">${repeatHtml}${peopleHtml}</div>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center justify-end gap-1.5 mt-2 pt-2 border-t text-[10px] font-semibold" style="border-color: var(--app-border);">
+            <button onclick="editTask('${task.id}')" class="px-2 py-1 rounded-lg transition hover:opacity-80" style="background: var(--app-surface-alt); color: var(--app-text);">Edit</button>
+            ${!isTomorrow
+              ? `<button onclick="postponeTask('${task.id}')" class="px-2 py-1 rounded-lg transition hover:opacity-80" style="background: var(--app-accent-soft); color: var(--app-accent);">Move to Tomorrow</button>`
+              : `<button onclick="postponeTask('${task.id}')" class="px-2 py-1 rounded-lg transition hover:opacity-80" style="background: var(--app-accent-soft); color: var(--app-accent);">Move to Today</button>`}
+            <button onclick="deleteTask('${task.id}')" class="px-2 py-1 rounded-lg transition hover:opacity-80" style="background: rgba(192,74,62,0.12); color: var(--app-danger);">Delete</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function formatTime(timeStr) {
+      if (!timeStr) return '';
+      const parts = timeStr.split(':');
+      if (parts.length < 2) return timeStr;
+      let hours = parseInt(parts[0], 10);
+      const minutes = parts[1].padStart(2, '0');
+      if (Number.isNaN(hours)) return timeStr;
+      const period = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12 || 12;
+      return `${hours}:${minutes} ${period}`;
+    }
+
+    function toggleDone(id) {
+      const t = state.tasks.find(x => x.id === id);
+      if (t) {
+        t.done = !t.done;
+        renderTasks();
+      }
+    }
+
+    function postponeTask(id) {
+      const t = state.tasks.find(x => x.id === id);
+      if (t) {
+        const current = t.dayOffset ?? 0;
+        if (current < state.days.length - 1) {
+          t.dayOffset = current + 1;
+          showToast('Moved to ' + state.days[t.dayOffset].gregLabel);
+        } else {
+          t.dayOffset = 0;
+          showToast('Moved back to today');
+        }
+        renderTasks();
+      }
+    }
+
+    function deleteTask(id) {
+      const idx = state.tasks.findIndex(x => x.id === id);
+      if (idx !== -1) {
+        state.lastDeleted = { task: state.tasks[idx], index: idx };
+        state.tasks.splice(idx, 1);
+        renderTasks();
+        showToast('Task deleted', true);
+      }
+    }
+
+    function undoDelete() {
+      if (state.lastDeleted) {
+        state.tasks.splice(state.lastDeleted.index, 0, state.lastDeleted.task);
+        state.lastDeleted = null;
+        renderTasks();
+        hideToast();
+      }
+    }
+
+    function editTask(id) {
+      const t = state.tasks.find(x => x.id === id);
+      if (!t) return;
+      document.getElementById('editing-task-id').value = t.id;
+      document.getElementById('task-title-input').value = t.title;
+      document.getElementById('task-day-input').value = String(t.dayOffset ?? state.selectedDayOffset);
+      document.getElementById('task-time-input').value = t.time || '';
+      document.getElementById('task-repeat-input').value = t.repeat || '';
+      state.selectedPeople = [...t.people];
+      state.reminderOn = t.reminder;
+      document.getElementById('reminder-toggle').classList.toggle('active', state.reminderOn);
+      updatePersonChipsUI();
+      updateTypePreview();
+      switchTab('add');
+    }
+
+    // =========================================================================
+    // ADD TASK: NO-PEN INPUT (DRAW / TYPE / VOICE)
+    // =========================================================================
+    function setInputMode(mode) {
+      state.inputMode = mode;
+      ['draw', 'type', 'voice'].forEach(m => {
+        const btn = document.getElementById('mode-' + m);
+        btn.style.background = m === mode ? 'var(--app-surface)' : 'transparent';
+        btn.style.color = m === mode ? 'var(--app-text)' : 'var(--app-muted)';
+      });
+      document.getElementById('draw-box').classList.toggle('hidden', mode !== 'draw');
+      document.getElementById('type-preview-box').classList.toggle('hidden', mode !== 'type');
+      document.getElementById('voice-box').classList.toggle('hidden', mode !== 'voice');
+      if (mode === 'draw') setTimeout(resizeCanvas, 20);
+      if (mode === 'type') updateTypePreview();
+    }
+
+    function updateTypePreview() {
+      const val = document.getElementById('task-title-input').value.trim();
+      document.getElementById('type-preview-text').textContent = val || 'Your task here...';
+    }
+    document.getElementById('task-title-input').addEventListener('input', updateTypePreview);
+
+    function simulateVoice() {
+      const btn = document.getElementById('voice-mic-btn');
+      const status = document.getElementById('voice-status');
+      btn.style.transform = 'scale(1.08)';
+      status.textContent = 'Listening...';
+      setTimeout(() => {
+        btn.style.transform = 'scale(1)';
+        const sample = 'Call Dawit about coffee meeting';
+        document.getElementById('task-title-input').value = sample;
+        if (!state.selectedPeople.includes('Dawit')) {
+          state.selectedPeople.push('Dawit');
+          updatePersonChipsUI();
+        }
+        status.textContent = 'Transcribed: "' + sample + '"';
+        updateTypePreview();
+      }, 900);
+    }
+
+    function togglePersonChip(name) {
+      if (state.selectedPeople.includes(name)) {
+        state.selectedPeople = state.selectedPeople.filter(p => p !== name);
+      } else {
+        state.selectedPeople.push(name);
+      }
+      updatePersonChipsUI();
+    }
+
+    function addCustomPerson() {
+      const input = document.getElementById('custom-person-input');
+      const name = input.value.trim();
+      if (!name) return;
+      if (!state.selectedPeople.includes(name)) {
+        state.selectedPeople.push(name);
+        const container = document.getElementById('person-chips');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.person = name;
+        btn.className = 'person-chip px-2.5 py-1 rounded-full text-xs font-medium border transition';
+        btn.textContent = '+ ' + name;
+        btn.onclick = () => togglePersonChip(name);
+        container.appendChild(btn);
+      }
+      input.value = '';
+      updatePersonChipsUI();
+    }
+
+    function updatePersonChipsUI() {
+      document.querySelectorAll('.person-chip').forEach(btn => {
+        const active = state.selectedPeople.includes(btn.dataset.person);
+        btn.style.background = active ? 'var(--app-accent)' : 'var(--app-surface-alt)';
+        btn.style.color = active ? '#ffffff' : 'var(--app-text)';
+        btn.style.borderColor = active ? 'var(--app-accent)' : 'var(--app-border)';
+      });
+    }
+
+    function toggleReminder() {
+      state.reminderOn = !state.reminderOn;
+      document.getElementById('reminder-toggle').classList.toggle('active', state.reminderOn);
+    }
+
+    function saveTask() {
+      const titleInput = document.getElementById('task-title-input');
+      const title = titleInput.value.trim() || 'Handwritten note';
+      const dayOffset = parseInt(document.getElementById('task-day-input').value, 10) || 0;
+      const time = document.getElementById('task-time-input').value;
+      const repeat = document.getElementById('task-repeat-input').value;
+      const editingId = document.getElementById('editing-task-id').value;
+
+      if (editingId) {
+        const t = state.tasks.find(x => x.id === editingId);
+        if (t) {
+          t.title = title;
+          t.dayOffset = dayOffset;
+          t.time = time;
+          t.repeat = repeat;
+          t.people = [...state.selectedPeople];
+          t.reminder = state.reminderOn;
+        }
+        showToast('Task updated!');
+      } else {
+        state.tasks.unshift({
+          id: 't' + Date.now(),
+          title,
+          dayOffset,
+          time,
+          repeat,
+          people: [...state.selectedPeople],
+          reminder: state.reminderOn,
+          done: false,
+          postponed: false
+        });
+        showToast('Planned for ' + state.days[dayOffset].gregLabel + '!');
+      }
+
+      // Reset form and jump to the scheduled day
+      document.getElementById('editing-task-id').value = '';
+      titleInput.value = '';
+      document.getElementById('task-time-input').value = '';
+      document.getElementById('task-repeat-input').value = '';
+      state.selectedPeople = [];
+      state.selectedDayOffset = dayOffset;
+      updatePersonChipsUI();
+      clearCanvas();
+      updateSelectedDateHeader();
+      renderTasks();
+      switchTab('planner');
+    }
+
+    // =========================================================================
+    // HTML5 DRAWING CANVAS
+    // =========================================================================
+    const canvas = document.getElementById('draw-canvas');
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+    let strokes = [];
+    let currentStroke = [];
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0) return;
+      canvas.width = rect.width;
+      canvas.height = 140;
+      redrawStrokes();
+    }
+
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+
+    function startDraw(e) {
+      e.preventDefault();
+      drawing = true;
+      currentStroke = [getPos(e)];
+    }
+
+    function moveDraw(e) {
+      if (!drawing) return;
+      e.preventDefault();
+      const pt = getPos(e);
+      currentStroke.push(pt);
+      redrawStrokes();
+    }
+
+    function endDraw() {
+      if (!drawing) return;
+      drawing = false;
+      if (currentStroke.length > 0) {
+        strokes.push(currentStroke);
+        currentStroke = [];
+      }
+    }
+
+    function redrawStrokes() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = state.theme === 'dark' ? '#f0e9df' : '#2c241d';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const all = currentStroke.length ? [...strokes, currentStroke] : strokes;
+      for (const s of all) {
+        if (s.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(s[0].x, s[0].y);
+        for (let i = 1; i < s.length; i++) {
+          ctx.lineTo(s[i].x, s[i].y);
+        }
+        ctx.stroke();
+      }
+    }
+
+    function undoCanvas() {
+      strokes.pop();
+      redrawStrokes();
+    }
+
+    function clearCanvas() {
+      strokes = [];
+      currentStroke = [];
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', moveDraw);
+    window.addEventListener('mouseup', endDraw);
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', moveDraw, { passive: false });
+    canvas.addEventListener('touchend', endDraw);
+    window.addEventListener('resize', resizeCanvas);
+
+    // =========================================================================
+    // REFLECTION & MOOD JOURNAL
+    // =========================================================================
+    function selectMood(name, score) {
+      state.selectedMood = { name, score };
+      document.querySelectorAll('.mood-btn').forEach(btn => {
+        const active = btn.dataset.mood === name;
+        btn.style.background = active ? 'var(--app-accent-soft)' : 'var(--app-surface)';
+        btn.style.borderColor = active ? 'var(--app-accent)' : 'var(--app-border)';
+        btn.style.color = active ? 'var(--app-accent)' : 'var(--app-muted)';
+        btn.style.transform = active ? 'scale(1.04)' : 'scale(1)';
+      });
+    }
+
+    function saveReflection() {
+      const textarea = document.getElementById('reflection-text');
+      const text = textarea.value.trim() || `Felt ${state.selectedMood.name.toLowerCase()} today.`;
+      state.reflections.unshift({
+        id: 'r' + Date.now(),
+        dateLabel: state.calendar === 'eth' ? 'ታህሳስ 19 / Dec 28' : 'Dec 28 / ታህሳስ 19',
+        mood: state.selectedMood.name,
+        score: state.selectedMood.score,
+        text
+      });
+      // Update latest day score in weekly chart
+      state.weeklyScores[6] = state.selectedMood.score;
+      textarea.value = '';
+      renderReflections();
+      renderMoodChart();
+      showToast('Reflection saved to journal!');
+    }
+
+    function renderReflections() {
+      const container = document.getElementById('saved-reflections-list');
+      container.innerHTML = state.reflections.map(r => `
+        <div class="rounded-2xl border p-3 space-y-1.5" style="background: var(--app-surface); border-color: var(--app-border);">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-bold inline-flex items-center gap-1.5" style="color: var(--app-accent);">${getMoodSvg(r.mood, 'w-4 h-4')} ${r.mood}</span>
+            <span style="color: var(--app-muted);">${r.dateLabel}</span>
+          </div>
+          <p class="font-hand text-lg leading-snug">${escapeHtml(r.text)}</p>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // INSIGHTS: SVG MOOD CHART
+    // =========================================================================
+    function renderMoodChart() {
+      const svg = document.getElementById('mood-chart');
+      const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const scores = state.weeklyScores;
+      const w = 320, h = 90, padX = 20, padY = 12;
+
+      const pts = scores.map((s, i) => {
+        const x = padX + (i * (w - padX * 2)) / (scores.length - 1);
+        const y = h - padY - ((s - 1) / 4) * (h - padY * 2);
+        return { x, y, s, day: days[i] };
+      });
+
+      const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+      const areaPath = `${linePath} L ${pts[pts.length - 1].x} ${h} L ${pts[0].x} ${h} Z`;
+
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="moodGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--app-accent)" stop-opacity="0.32" />
+            <stop offset="100%" stop-color="var(--app-accent)" stop-opacity="0.02" />
+          </linearGradient>
+        </defs>
+        <line x1="${padX}" y1="${h}" x2="${w - padX}" y2="${h}" stroke="var(--app-border)" stroke-width="1" />
+        <path d="${areaPath}" fill="url(#moodGrad)" />
+        <path d="${linePath}" fill="none" stroke="var(--app-accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+        ${pts.map(p => `
+          <circle cx="${p.x}" cy="${p.y}" r="4" fill="var(--app-surface)" stroke="var(--app-accent)" stroke-width="2.2" />
+          <text x="${p.x}" y="${h + 15}" text-anchor="middle" font-size="10" fill="var(--app-muted)">${p.day}</text>
+        `).join('')}
+      `;
+    }
+
+    // =========================================================================
+    // SETTINGS: THEME, OFFLINE BACKUP, PRIVACY LOCK
+    // =========================================================================
+    function setTheme(theme) {
+      state.theme = theme;
+      document.getElementById('phone-frame').setAttribute('data-theme', theme);
+      document.querySelectorAll('.theme-btn').forEach(btn => {
+        const active = btn.dataset.themeBtn === theme;
+        btn.style.borderColor = active ? 'var(--app-accent)' : 'var(--app-border)';
+        btn.style.background = active ? 'var(--app-accent-soft)' : 'transparent';
+      });
+      redrawStrokes();
+      renderMoodChart();
+      showToast('Theme: ' + theme.charAt(0).toUpperCase() + theme.slice(1));
+    }
+
+    function toggleOfflineBackup() {
+      state.offlineBackup = !state.offlineBackup;
+      document.getElementById('offline-toggle').classList.toggle('active', state.offlineBackup);
+      const txt = document.getElementById('offline-status-text');
+      const dot = document.getElementById('offline-indicator-dot');
+      if (state.offlineBackup) {
+        txt.textContent = 'Synced & works 100% offline';
+        txt.className = 'text-[10px] text-emerald-600 font-medium';
+        dot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-500';
+      } else {
+        txt.textContent = 'Offline backup paused';
+        txt.className = 'text-[10px] font-medium';
+        dot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
+      }
+    }
+
+    function togglePrivacyLock() {
+      const toggle = document.getElementById('privacy-toggle');
+      toggle.classList.add('active');
+      state.pinInput = '';
+      updatePinDots();
+      document.getElementById('lock-overlay').classList.remove('hidden');
+    }
+
+    function enterPin(digit) {
+      if (state.pinInput.length >= 4) return;
+      state.pinInput += digit;
+      updatePinDots();
+      if (state.pinInput.length === 4) {
+        if (state.pinInput === '1234') {
+          setTimeout(() => {
+            unlockDemo();
+            showToast('Unlocked!');
+          }, 150);
+        } else {
+          setTimeout(() => {
+            state.pinInput = '';
+            updatePinDots();
+            showToast('Try PIN: 1234');
+          }, 200);
+        }
+      }
+    }
+
+    function clearPin() {
+      state.pinInput = '';
+      updatePinDots();
+    }
+
+    function unlockDemo() {
+      document.getElementById('lock-overlay').classList.add('hidden');
+      document.getElementById('privacy-toggle').classList.remove('active');
+      state.pinInput = '';
+      updatePinDots();
+    }
+
+    function updatePinDots() {
+      const dots = document.querySelectorAll('#pin-dots span');
+      dots.forEach((dot, i) => {
+        dot.style.background = i < state.pinInput.length ? 'var(--app-accent)' : 'transparent';
+      });
+    }
+
+    // =========================================================================
+    // TOAST HELPER
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg, showUndo = false) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      document.getElementById('toast-undo-btn').classList.toggle('hidden', !showUndo);
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, showUndo ? 4200 : 2100);
+    }
+
+    function hideToast() {
+      document.getElementById('toast').classList.add('hidden');
+    }
+
+    // =========================================================================
+    // INIT
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      populateDaySelect();
+      updateSelectedDateHeader();
+      renderTasks();
+      renderReflections();
+      updatePersonChipsUI();
+      selectMood('Calm', 4);
+      setTheme('warm');
+      renderMoodChart();
+    });
+  </script>
+</body>
+</html>

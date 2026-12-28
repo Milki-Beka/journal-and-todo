@@ -1,0 +1,231 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasValidParentProfile(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidSketch(data) {
+      return !('sketchDataUrl' in data)
+        || (
+          data.sketchDataUrl is string
+          && data.sketchDataUrl.size() <= 250000
+          && data.sketchDataUrl.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() <= 128
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.theme in ['warm', 'light', 'dark', 'earth', 'espresso']
+        && data.design in [1, 2]
+        && data.lang in ['en', 'am']
+        && data.calendar in ['eth', 'greg']
+        && data.privacyEnabled is bool
+        && data.pinCode is string && data.pinCode.size() == 4 && data.pinCode.matches('^[0-9]{4}$')
+        && (!('pinHash' in data) || (data.pinHash is string && data.pinHash.size() == 64 && data.pinHash.matches('^[a-f0-9]{64}$')))
+        && (!('reflectionTime' in data) || (data.reflectionTime is string && data.reflectionTime.size() == 5 && data.reflectionTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')))
+        && data.weeklyScores is list
+        && data.weeklyScores.size() == 7
+        && data.weeklyScores[0] is number && data.weeklyScores[0] >= 1 && data.weeklyScores[0] <= 5
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.time is string && data.time.size() <= 10
+        && data.dayOffset is number && data.dayOffset >= 0 && data.dayOffset <= 6
+        && data.repeat is string && data.repeat.size() <= 40
+        && data.people is list && data.people.size() <= 10
+        && (data.people.size() == 0 || (data.people[0] is string && data.people[0].size() <= 60))
+        && data.reminder is bool
+        && data.done is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEntry(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 60
+        && (!('isoDate' in data) || (data.isoDate is string && data.isoDate.size() == 10 && data.isoDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && data.text is string && data.text.size() <= 5000
+        && isValidSketch(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReflection(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() <= 128
+        && data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 60
+        && (!('isoDate' in data) || (data.isoDate is string && data.isoDate.size() == 10 && data.isoDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && data.mood in ['Joyful', 'Calm', 'Productive', 'Exhausted', 'Challenging']
+        && data.score in [1, 2, 3, 4, 5]
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 3000
+        && isValidSketch(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().keys().hasAll([
+          'ownerId', 'displayName', 'theme', 'design', 'lang', 'calendar',
+          'privacyEnabled', 'pinCode', 'weeklyScores', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'displayName', 'theme', 'design', 'lang', 'calendar',
+          'privacyEnabled', 'pinCode', 'pinHash', 'reflectionTime', 'weeklyScores', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'theme', 'design', 'lang', 'calendar',
+            'privacyEnabled', 'pinCode', 'pinHash', 'reflectionTime', 'weeklyScores', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      match /tasks/{taskId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(taskId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isValidTask(incoming(), userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'title', 'time', 'dayOffset', 'repeat',
+            'people', 'reminder', 'done', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'title', 'time', 'dayOffset', 'repeat',
+            'people', 'reminder', 'done', 'createdAt', 'updatedAt'
+          ])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentProfile(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isValidTask(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidParentProfile(userId)
+          && (
+            // Action: toggle task completion
+            incoming().diff(existing()).affectedKeys().hasOnly(['done', 'updatedAt'])
+            // Action: reschedule task day
+            || incoming().diff(existing()).affectedKeys().hasOnly(['dayOffset', 'updatedAt'])
+            // Action: edit task fields
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'time', 'dayOffset', 'repeat', 'people', 'reminder', 'done', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(taskId);
+      }
+
+      match /journalEntries/{entryId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(entryId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidJournalEntry(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'title', 'dateLabel', 'text', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'dateLabel', 'isoDate', 'text', 'sketchDataUrl', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentProfile(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidJournalEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidParentProfile(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dateLabel', 'isoDate', 'text', 'sketchDataUrl', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(entryId);
+      }
+
+      match /reflections/{reflectionId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(reflectionId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(reflectionId)
+          && isValidReflection(incoming(), userId)
+          && incoming().keys().hasAll(['ownerId', 'dateLabel', 'mood', 'score', 'text', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'dateLabel', 'isoDate', 'mood', 'score', 'text', 'sketchDataUrl', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentProfile(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(reflectionId)
+          && isValidReflection(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidParentProfile(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dateLabel', 'isoDate', 'mood', 'score', 'text', 'sketchDataUrl', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(reflectionId);
+      }
+    }
+  }
+}

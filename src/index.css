@@ -1,0 +1,276 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root,
+  [data-theme="warm"] {
+    --font-sans: 'DM Sans', 'Noto Sans Ethiopic', system-ui, -apple-system, sans-serif;
+    --font-hand: 'Caveat', 'Patrick Hand', 'Noto Sans Ethiopic', cursive;
+    --font-journal: 'Patrick Hand', 'Noto Sans Ethiopic', cursive;
+
+    /* Warm Paper — WCAG AA verified (min text 5.89:1, min UI border 3.69:1) */
+    --app-canvas: #ebe4d8;
+    --app-bg: #f6f2ea;
+    --app-surface: #ffffff;
+    --app-surface-alt: #ede6d9;
+    --app-paper-bg: #fcf9f3;
+    --app-text: #261e18;
+    --app-muted: #5e5043;
+    --app-accent: #624732;
+    --app-on-accent: #ffffff;
+    --app-accent-soft: #e8ddd0;
+    --app-border: #d6c9b8;
+    --app-control-border: #8c7a69;
+    --app-line: #e2d8c9;
+    --app-nav-bg: rgba(255, 255, 255, 0.96);
+    --app-danger: #a33329;
+    --app-danger-bg: #fbeae8;
+    --app-success: #266540;
+    --app-success-bg: #e4f2ea;
+    --app-warning: #8a5308;
+    --app-warning-bg: #faefd9;
+    --app-toast-bg: #261e18;
+    --app-toast-text: #ffffff;
+    --app-toast-action: #f7d59c;
+    --app-focus: #624732;
+    --app-ring-offset: #f6f2ea;
+  }
+
+  [data-theme="light"] {
+    --app-canvas: #e6ebf0;
+    --app-bg: #f4f5f7;
+    --app-surface: #ffffff;
+    --app-surface-alt: #e9edf2;
+    --app-paper-bg: #fbfcfd;
+    --app-text: #161b22;
+    --app-muted: #505b68;
+    --app-accent: #2f4e6d;
+    --app-on-accent: #ffffff;
+    --app-accent-soft: #e1ebf4;
+    --app-border: #cfd6df;
+    --app-control-border: #728091;
+    --app-line: #dfe5ec;
+    --app-nav-bg: rgba(255, 255, 255, 0.96);
+    --app-danger: #b42318;
+    --app-danger-bg: #fef3f2;
+    --app-success: #066041;
+    --app-success-bg: #e6f5ee;
+    --app-warning: #8a4b00;
+    --app-warning-bg: #fff3db;
+    --app-toast-bg: #161b22;
+    --app-toast-text: #ffffff;
+    --app-toast-action: #93c5fd;
+    --app-focus: #2f4e6d;
+    --app-ring-offset: #f4f5f7;
+  }
+
+  [data-theme="dark"] {
+    --app-canvas: #0f0e0d;
+    --app-bg: #161412;
+    --app-surface: #221f1c;
+    --app-surface-alt: #2e2924;
+    --app-paper-bg: #1d1a17;
+    --app-text: #f5efe7;
+    --app-muted: #b8ab9e;
+    --app-accent: #d9b18a;
+    --app-on-accent: #161412;
+    --app-accent-soft: #3a3026;
+    --app-border: #443c34;
+    --app-control-border: #8a7c6e;
+    --app-line: #342e28;
+    --app-nav-bg: rgba(34, 31, 28, 0.96);
+    --app-danger: #f79b93;
+    --app-danger-bg: #3e2220;
+    --app-success: #80dba3;
+    --app-success-bg: #193526;
+    --app-warning: #f3c16c;
+    --app-warning-bg: #3a2b14;
+    --app-toast-bg: #f5efe7;
+    --app-toast-text: #161412;
+    --app-toast-action: #5c3c20;
+    --app-focus: #e6c3a0;
+    --app-ring-offset: #161412;
+  }
+
+  [data-theme="earth"] {
+    --app-canvas: #dfe4d9;
+    --app-bg: #edf0e9;
+    --app-surface: #fafbf8;
+    --app-surface-alt: #dfe5d8;
+    --app-paper-bg: #f5f7f0;
+    --app-text: #222119;
+    --app-muted: #4e5544;
+    --app-accent: #3d5436;
+    --app-on-accent: #ffffff;
+    --app-accent-soft: #d8e2d2;
+    --app-border: #c5ceb8;
+    --app-control-border: #6e7762;
+    --app-line: #d4dccb;
+    --app-nav-bg: rgba(250, 251, 248, 0.96);
+    --app-danger: #a1342a;
+    --app-danger-bg: #f9eae8;
+    --app-success: #2c603e;
+    --app-success-bg: #e3f0e7;
+    --app-warning: #825008;
+    --app-warning-bg: #f8eed9;
+    --app-toast-bg: #222119;
+    --app-toast-text: #fafbf8;
+    --app-toast-action: #d5e6c5;
+    --app-focus: #3d5436;
+    --app-ring-offset: #edf0e9;
+  }
+
+  [data-theme="espresso"] {
+    --app-canvas: #140f0c;
+    --app-bg: #1f1712;
+    --app-surface: #2c211a;
+    --app-surface-alt: #3a2b22;
+    --app-paper-bg: #251c16;
+    --app-text: #f7efe6;
+    --app-muted: #c7b5a6;
+    --app-accent: #e0b080;
+    --app-on-accent: #1f1712;
+    --app-accent-soft: #493528;
+    --app-border: #544033;
+    --app-control-border: #97806e;
+    --app-line: #433328;
+    --app-nav-bg: rgba(44, 33, 26, 0.96);
+    --app-danger: #fba39a;
+    --app-danger-bg: #462420;
+    --app-success: #87dfa7;
+    --app-success-bg: #1b3626;
+    --app-warning: #f5c573;
+    --app-warning-bg: #3f2e16;
+    --app-toast-bg: #f7efe6;
+    --app-toast-text: #1f1712;
+    --app-toast-action: #5c3a1d;
+    --app-focus: #ecc399;
+    --app-ring-offset: #1f1712;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--app-canvas);
+    color: var(--app-text);
+    margin: 0;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Optical weight compensation for dark themes */
+  [data-theme="dark"],
+  [data-theme="espresso"] {
+    letter-spacing: 0.008em;
+  }
+
+  /* Global accessible keyboard focus ring */
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2.5px solid var(--app-focus);
+    outline-offset: 2px;
+  }
+
+  /* Respect user motion preferences */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+.font-hand {
+  font-family: var(--font-hand);
+}
+
+.font-journal {
+  font-family: var(--font-journal);
+}
+
+.lined-paper {
+  background-color: var(--app-paper-bg);
+  background-image: linear-gradient(to bottom, transparent 31px, var(--app-line) 32px);
+  background-size: 100% 32px;
+  line-height: 32px;
+}
+
+.spiral-ring {
+  width: 11px;
+  height: 15px;
+  border-radius: 999px;
+  border: 2.5px solid var(--app-control-border);
+  border-bottom-color: transparent;
+}
+
+.design-2 .task-card {
+  background-color: var(--app-paper-bg);
+  border-style: dashed;
+  border-color: var(--app-control-border);
+}
+
+.design-2 .task-title-text {
+  font-family: var(--font-journal);
+  font-size: 1.18rem;
+  line-height: 1.35;
+}
+
+.design-2 .journal-card {
+  border-style: dashed;
+  border-color: var(--app-control-border);
+}
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--app-accent);
+  color: var(--app-on-accent);
+  font-weight: 600;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+/* Custom scrollbar inside mobile frame / scrollable panels */
+.app-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.app-scroll::-webkit-scrollbar-thumb {
+  background: var(--app-border);
+  border-radius: 999px;
+}
+
+/* Subtle arrival toast animation (disabled under reduced-motion automatically) */
+@keyframes toastEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.toast-enter {
+  animation: toastEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Input placeholder contrast — ensures >=4.5:1 instead of browser default grey */
+input::placeholder,
+textarea::placeholder {
+  color: var(--app-muted);
+  opacity: 0.92;
+}

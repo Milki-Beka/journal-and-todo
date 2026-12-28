@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Handwritten Planner icon">
+  <rect width="512" height="512" rx="96" fill="#5e3e26"/>
+  <rect x="122" y="96" width="290" height="320" rx="28" fill="#faf4e6"/>
+  <g stroke="#d8c3a5" stroke-width="5" stroke-linecap="round">
+    <line x1="166" y1="148" x2="380" y2="148"/>
+    <line x1="166" y1="194" x2="380" y2="194"/>
+    <line x1="166" y1="240" x2="380" y2="240"/>
+    <line x1="166" y1="286" x2="380" y2="286"/>
+    <line x1="166" y1="332" x2="380" y2="332"/>
+    <line x1="166" y1="378" x2="380" y2="378"/>
+  </g>
+  <g fill="#5e3e26">
+    <circle cx="144" cy="136" r="10"/>
+    <circle cx="144" cy="184" r="10"/>
+    <circle cx="144" cy="232" r="10"/>
+    <circle cx="144" cy="280" r="10"/>
+    <circle cx="144" cy="328" r="10"/>
+    <circle cx="144" cy="376" r="10"/>
+  </g>
+  <g fill="none" stroke="#a66844" stroke-width="10" stroke-linecap="round">
+    <path d="M104 136h38"/>
+    <path d="M104 184h38"/>
+    <path d="M104 232h38"/>
+    <path d="M104 280h38"/>
+    <path d="M104 328h38"/>
+    <path d="M104 376h38"/>
+  </g>
+  <path d="M412 126l-116 116-24-24 116-116a18 18 0 0 1 24 24z" fill="#3a2415"/>
+  <path d="M294 256l-36-36-36 14-26 98 98-26 14-36z" fill="#4e321e"/>
+  <line x1="196" y1="332" x2="250" y2="278" stroke="#faf4e6" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="252" cy="276" r="8" fill="#faf4e6"/>
+</svg>
