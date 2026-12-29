@@ -1,25 +1,36 @@
 import React from 'react';
-import { Bell, Check, Plus, Repeat, Search, Users, X } from 'lucide-react';
+import { Bell, Calendar, Check, ChevronLeft, ChevronRight, Clock, Plus, Repeat, Search, Users, X } from 'lucide-react';
 import { I18N } from '../data/plannerData';
 import type { CalendarMode, DesignMode, Language, PlannerDay, TaskItem } from '../types/planner';
 import { formatTimeDisplay } from '../utils/contrast';
+import {
+  addDaysIso,
+  buildPlannerDayFromIso,
+  getTaskStartIso,
+  isRepeatingTask,
+  taskOccursOnDate,
+} from '../utils/ethiopianCalendar';
 
 interface PlannerViewProps {
   lang: Language;
   calendar: CalendarMode;
   design: DesignMode;
   days: PlannerDay[];
-  selectedDayOffset: number;
+  todayIso: string;
+  selectedDateIso: string;
   searchQuery: string;
   tasks: TaskItem[];
+  completedOccurrences: Record<string, boolean>;
   onToggleLanguage: () => void;
   onSetCalendar: (cal: CalendarMode) => void;
-  onSelectDay: (offset: number) => void;
+  onSelectDate: (isoDate: string) => void;
+  onShiftWeek: (deltaDays: number) => void;
+  onJumpToday: () => void;
   onSearchChange: (q: string) => void;
   onQuickAdd: () => void;
-  onToggleDone: (id: string) => void;
+  onToggleDone: (id: string, occurrenceIso?: string) => void;
   onEditTask: (id: string) => void;
-  onPostponeTask: (id: string) => void;
+  onMoveTaskToDate: (id: string, targetIso: string) => void;
   onDeleteTask: (id: string) => void;
 }
 
@@ -28,22 +39,33 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
   calendar,
   design,
   days,
-  selectedDayOffset,
+  todayIso,
+  selectedDateIso,
   searchQuery,
   tasks,
+  completedOccurrences,
   onToggleLanguage,
   onSetCalendar,
-  onSelectDay,
+  onSelectDate,
+  onShiftWeek,
+  onJumpToday,
   onSearchChange,
   onQuickAdd,
   onToggleDone,
   onEditTask,
-  onPostponeTask,
+  onMoveTaskToDate,
   onDeleteTask,
 }) => {
   const dict = I18N[lang];
-  const activeDay = days[selectedDayOffset] ?? days[0];
-  const nextDay = selectedDayOffset < days.length - 1 ? days[selectedDayOffset + 1] : null;
+  const activeDay =
+    days.find((d) => d.isoDate === selectedDateIso) ??
+    buildPlannerDayFromIso(selectedDateIso, todayIso);
+  const nextIso = addDaysIso(selectedDateIso, 1);
+  const nextDay =
+    days.find((d) => d.isoDate === nextIso) ?? buildPlannerDayFromIso(nextIso, todayIso);
+  const tomorrowIso = addDaysIso(todayIso, 1);
+  const isViewingToday = selectedDateIso === todayIso;
+  const isTodayInWeek = days.some((d) => d.isoDate === todayIso);
   const q = searchQuery.trim().toLowerCase();
 
   const matchesSearch = (task: TaskItem) => {
@@ -55,18 +77,48 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
     );
   };
 
-  const dayTasks = tasks.filter((task) => task.dayOffset === selectedDayOffset && matchesSearch(task));
-  const nextDayTasks = nextDay
-    ? tasks.filter((task) => task.dayOffset === nextDay.offset && matchesSearch(task))
+  const isDoneOnDate = (task: TaskItem, targetIso: string): boolean => {
+    if (isRepeatingTask(task.repeat)) {
+      return Boolean(completedOccurrences[`${task.id}:${targetIso}`]);
+    }
+    return task.done;
+  };
+
+  const formatRepeatLabel = (repeat: string): string => {
+    const normalized = repeat.trim().toLowerCase();
+    if (normalized === 'every day') return dict.everyDay;
+    if (normalized === 'every week') return dict.everyWeek;
+    if (normalized === 'weekdays') return dict.weekdays;
+    return repeat;
+  };
+
+  const dayTasks = tasks.filter(
+    (task) => taskOccursOnDate(task, selectedDateIso, todayIso) && matchesSearch(task)
+  );
+  const nextDayTasks = tasks.filter(
+    (task) => taskOccursOnDate(task, nextIso, todayIso) && matchesSearch(task)
+  );
+  const overdueTasks = isViewingToday
+    ? tasks
+        .filter(
+          (task) =>
+            !task.done &&
+            !isRepeatingTask(task.repeat) &&
+            getTaskStartIso(task, todayIso) < todayIso &&
+            matchesSearch(task)
+        )
+        .sort((a, b) =>
+          getTaskStartIso(a, todayIso).localeCompare(getTaskStartIso(b, todayIso))
+        )
     : [];
 
-  const remainingCount = dayTasks.filter((task) => !task.done).length;
+  const remainingCount = dayTasks.filter((task) => !isDoneOnDate(task, selectedDateIso)).length;
   const daySummaryLabel =
-    selectedDayOffset === 0
+    selectedDateIso === todayIso
       ? lang === 'am'
         ? 'ዛሬ'
         : 'today'
-      : selectedDayOffset === 1
+      : selectedDateIso === tomorrowIso
         ? lang === 'am'
           ? 'ነገ'
           : 'tomorrow'
@@ -74,8 +126,29 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
           ? activeDay.ethLabel
           : activeDay.gregLabel;
 
-  const renderTaskCard = (task: TaskItem, isNextDay = false) => {
+  const renderTaskCard = (
+    task: TaskItem,
+    mode: 'current' | 'next' | 'overdue' = 'current'
+  ) => {
+    const taskIso = getTaskStartIso(task, todayIso);
+    const occurrenceIso =
+      mode === 'next' ? nextIso : mode === 'overdue' ? taskIso : selectedDateIso;
+    const isDone = isDoneOnDate(task, occurrenceIso);
+    const isRepeating = isRepeatingTask(task.repeat);
+    const taskDayObj = mode === 'overdue' ? buildPlannerDayFromIso(taskIso, todayIso) : null;
     const metaParts: React.ReactNode[] = [];
+    if (taskDayObj) {
+      metaParts.push(
+        <span
+          key="orig-date"
+          className="inline-flex items-center gap-1 font-semibold tabular-nums"
+          style={{ color: 'var(--app-danger)' }}
+        >
+          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+          {calendar === 'eth' ? taskDayObj.ethLabel : taskDayObj.gregLabel}
+        </span>
+      );
+    }
     if (task.time) {
       metaParts.push(
         <span key="time" className="tabular-nums font-semibold" style={{ color: 'var(--app-accent)' }}>
@@ -109,7 +182,7 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
       metaParts.push(
         <span key="repeat" className="inline-flex items-center gap-1" style={{ color: 'var(--app-muted)' }}>
           <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
-          {task.repeat}
+          {formatRepeatLabel(task.repeat)}
         </span>
       );
     }
@@ -135,10 +208,10 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
         <div className="flex items-start gap-2">
           <button
             type="button"
-            onClick={() => onToggleDone(task.id)}
-            aria-pressed={task.done}
+            onClick={() => onToggleDone(task.id, occurrenceIso)}
+            aria-pressed={isDone}
             aria-label={
-              task.done
+              isDone
                 ? `Mark "${task.title}" as not completed`
                 : `Mark "${task.title}" as completed`
             }
@@ -147,21 +220,21 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
             <span
               className="flex h-5 w-5 items-center justify-center rounded-md border-2 transition-colors"
               style={{
-                borderColor: task.done ? 'var(--app-accent)' : 'var(--app-control-border)',
-                backgroundColor: task.done ? 'var(--app-accent)' : 'transparent',
+                borderColor: isDone ? 'var(--app-accent)' : 'var(--app-control-border)',
+                backgroundColor: isDone ? 'var(--app-accent)' : 'transparent',
                 color: 'var(--app-on-accent)',
               }}
             >
-              {task.done && <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />}
+              {isDone && <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />}
             </span>
           </button>
 
           <div className="min-w-0 flex-1">
             <h3
               className={`task-title-text text-[15px] font-semibold leading-snug ${
-                task.done ? 'line-through opacity-75' : ''
+                isDone ? 'line-through opacity-75' : ''
               }`}
-              style={{ color: task.done ? 'var(--app-muted)' : 'var(--app-text)' }}
+              style={{ color: isDone ? 'var(--app-muted)' : 'var(--app-text)' }}
             >
               {task.title}
             </h3>
@@ -213,17 +286,32 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
           >
             {dict.edit}
           </button>
-          <button
-            type="button"
-            onClick={() => onPostponeTask(task.id)}
-            className="min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 whitespace-nowrap"
-            style={{
-              backgroundColor: 'var(--app-accent-soft)',
-              color: 'var(--app-accent)',
-            }}
-          >
-            {isNextDay ? dict.moveToToday : dict.moveToNextDay}
-          </button>
+          {!isRepeating && (
+            <button
+              type="button"
+              onClick={() =>
+                onMoveTaskToDate(
+                  task.id,
+                  mode === 'overdue'
+                    ? todayIso
+                    : mode === 'next'
+                      ? selectedDateIso
+                      : nextIso
+                )
+              }
+              className="min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85 whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--app-accent-soft)',
+                color: 'var(--app-accent)',
+              }}
+            >
+              {mode === 'overdue'
+                ? dict.moveToToday
+                : mode === 'next'
+                  ? dict.moveToSelected
+                  : dict.moveToNextDay}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onDeleteTask(task.id)}
@@ -326,6 +414,70 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
         </button>
       </div>
 
+      {/* Unlimited Week Navigation Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onShiftWeek(-7)}
+            aria-label={dict.prevWeek}
+            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border px-2 text-xs font-semibold transition-colors"
+            style={{
+              backgroundColor: 'var(--app-surface)',
+              borderColor: 'var(--app-control-border)',
+              color: 'var(--app-text)',
+            }}
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onShiftWeek(7)}
+            aria-label={dict.nextWeek}
+            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border px-2 text-xs font-semibold transition-colors"
+            style={{
+              backgroundColor: 'var(--app-surface)',
+              borderColor: 'var(--app-control-border)',
+              color: 'var(--app-text)',
+            }}
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+          {(!isViewingToday || !isTodayInWeek) && (
+            <button
+              type="button"
+              onClick={onJumpToday}
+              className="min-h-[38px] rounded-xl px-3 text-xs font-bold transition-colors whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--app-accent-soft)',
+                color: 'var(--app-accent)',
+              }}
+            >
+              {dict.todayLabel}
+            </button>
+          )}
+        </div>
+
+        <label className="relative inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--app-muted)' }}>
+          <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="sr-only">{dict.jumpToDate}</span>
+          <input
+            type="date"
+            aria-label={dict.jumpToDate}
+            value={selectedDateIso}
+            onChange={(e) => {
+              if (e.target.value) onSelectDate(e.target.value);
+            }}
+            className="min-h-[38px] rounded-xl border px-2.5 text-xs font-semibold tabular-nums"
+            style={{
+              backgroundColor: 'var(--app-surface)',
+              borderColor: 'var(--app-control-border)',
+              color: 'var(--app-text)',
+            }}
+          />
+        </label>
+      </div>
+
       {/* 7-Day Planner Strip */}
       <div
         role="group"
@@ -333,22 +485,31 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
         className="grid grid-cols-7 gap-1.5"
       >
         {days.map((day) => {
-          const isActive = day.offset === selectedDayOffset;
+          const isActive = day.isoDate === selectedDateIso;
+          const isToday = day.isoDate === todayIso;
           const label = calendar === 'eth' ? day.amShort : day.enShort;
           const dayNum = calendar === 'eth' ? day.ethNum : day.gregNum;
-          const openCount = tasks.filter((task) => task.dayOffset === day.offset && !task.done).length;
+          const openCount = tasks.filter(
+            (task) =>
+              taskOccursOnDate(task, day.isoDate, todayIso) &&
+              !isDoneOnDate(task, day.isoDate)
+          ).length;
 
           return (
             <button
-              key={day.offset}
+              key={day.isoDate}
               type="button"
               aria-pressed={isActive}
               aria-label={`${day.gregFull} (${day.ethFull}), ${openCount} remaining task${openCount === 1 ? '' : 's'}`}
-              onClick={() => onSelectDay(day.offset)}
+              onClick={() => onSelectDate(day.isoDate)}
               className="flex min-h-[60px] flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-2 transition-colors"
               style={{
                 backgroundColor: isActive ? 'var(--app-accent)' : 'var(--app-surface)',
-                borderColor: isActive ? 'var(--app-accent)' : 'var(--app-border)',
+                borderColor: isActive
+                  ? 'var(--app-accent)'
+                  : isToday
+                    ? 'var(--app-accent)'
+                    : 'var(--app-border)',
                 color: isActive ? 'var(--app-on-accent)' : 'var(--app-text)',
               }}
             >
@@ -430,11 +591,29 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
           {q ? dict.emptySearch : dict.emptyDay}
         </div>
       ) : (
-        <div className="space-y-3">{dayTasks.map((task) => renderTaskCard(task, false))}</div>
+        <div className="space-y-3">{dayTasks.map((task) => renderTaskCard(task, 'current'))}</div>
+      )}
+
+      {/* Unfinished Past Tasks (explicit opt-in move only, never auto-rolled) */}
+      {overdueTasks.length > 0 && (
+        <div className="pt-3">
+          <div className="mb-2 px-0.5">
+            <h2
+              className="text-xs font-bold"
+              style={{ color: 'var(--app-danger)' }}
+            >
+              {dict.overdueTitle} · {overdueTasks.length}
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--app-muted)' }}>
+              {dict.overdueHint}
+            </p>
+          </div>
+          <div className="space-y-3">{overdueTasks.map((task) => renderTaskCard(task, 'overdue'))}</div>
+        </div>
       )}
 
       {/* Next Day Preview */}
-      {nextDay && nextDayTasks.length > 0 && (
+      {nextDayTasks.length > 0 && (
         <div className="pt-3">
           <h2
             className="mb-2 px-0.5 text-xs font-bold"
@@ -442,7 +621,7 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
           >
             {dict.nextDayLabel} · {calendar === 'eth' ? nextDay.ethLabel : nextDay.gregLabel}
           </h2>
-          <div className="space-y-3">{nextDayTasks.map((task) => renderTaskCard(task, true))}</div>
+          <div className="space-y-3">{nextDayTasks.map((task) => renderTaskCard(task, 'next'))}</div>
         </div>
       )}
     </section>

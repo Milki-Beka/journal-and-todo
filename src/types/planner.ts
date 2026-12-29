@@ -25,11 +25,13 @@ export interface TaskItem {
   title: string;
   time: string;
   dayOffset: number;
+  isoDate?: string;
   repeat: string;
   people: string[];
   reminder: boolean;
   done: boolean;
   sketchDataUrl?: string;
+  updatedAtMs?: number;
 }
 
 export interface ReflectionItem {
@@ -40,6 +42,7 @@ export interface ReflectionItem {
   score: number;
   text: string;
   sketchDataUrl?: string;
+  updatedAtMs?: number;
 }
 
 export interface JournalEntry {
@@ -49,6 +52,7 @@ export interface JournalEntry {
   isoDate?: string;
   text: string;
   sketchDataUrl?: string;
+  updatedAtMs?: number;
 }
 
 export interface ThemePaletteAudit {

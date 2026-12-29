@@ -101,28 +101,72 @@ export function getMondayWeekdayIndex(date: Date): number {
   return (date.getDay() + 6) % 7;
 }
 
-export function buildPlannerDays(baseDate: Date = new Date()): PlannerDay[] {
-  const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
-  return Array.from({ length: 7 }, (_, offset) => {
-    const d = new Date(start);
-    d.setDate(start.getDate() + offset);
-    const eth = toEthiopianDate(d);
-    const gregMonth = EN_SHORT_MONTHS[d.getMonth()];
-    const dow = d.getDay();
+export function isValidIsoDate(iso?: string): iso is string {
+  return typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(iso);
+}
 
-    return {
-      offset,
-      isoDate: getIsoDateKey(d),
-      enShort: EN_SHORT_DAYS[dow],
-      amShort: AM_SHORT_DAYS[dow],
-      gregLabel: `${gregMonth} ${d.getDate()}`,
-      ethLabel: `${eth.monthNameAm} ${eth.day}`,
-      gregNum: d.getDate(),
-      ethNum: eth.day,
-      gregFull: `${EN_FULL_DAYS[dow]}, ${gregMonth} ${d.getDate()}, ${d.getFullYear()}`,
-      ethFull: `${eth.monthNameAm} ${eth.day}, ${eth.year}`,
-    };
-  });
+export function parseIsoDate(iso: string): Date {
+  if (!isValidIsoDate(iso)) {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+  const [yStr, mStr, dStr] = iso.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  const date = new Date(y, m - 1, d);
+  if (Number.isNaN(date.getTime())) {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+  return date;
+}
+
+export function addDaysIso(iso: string, deltaDays: number): string {
+  const date = parseIsoDate(iso);
+  date.setDate(date.getDate() + deltaDays);
+  return getIsoDateKey(date);
+}
+
+export function diffDaysIso(fromIso: string, toIso: string): number {
+  const a = parseIsoDate(fromIso);
+  const b = parseIsoDate(toIso);
+  const utcA = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const utcB = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.round((utcB - utcA) / 86400000);
+}
+
+export function buildPlannerDayFromIso(iso: string, todayIso?: string): PlannerDay {
+  const d = parseIsoDate(iso);
+  const baseIso = todayIso && isValidIsoDate(todayIso) ? todayIso : getIsoDateKey(new Date());
+  const eth = toEthiopianDate(d);
+  const gregMonth = EN_SHORT_MONTHS[d.getMonth()];
+  const dow = d.getDay();
+
+  return {
+    offset: diffDaysIso(baseIso, getIsoDateKey(d)),
+    isoDate: getIsoDateKey(d),
+    enShort: EN_SHORT_DAYS[dow],
+    amShort: AM_SHORT_DAYS[dow],
+    gregLabel: `${gregMonth} ${d.getDate()}`,
+    ethLabel: `${eth.monthNameAm} ${eth.day}`,
+    gregNum: d.getDate(),
+    ethNum: eth.day,
+    gregFull: `${EN_FULL_DAYS[dow]}, ${gregMonth} ${d.getDate()}, ${d.getFullYear()}`,
+    ethFull: `${eth.monthNameAm} ${eth.day}, ${eth.year}`,
+  };
+}
+
+export function buildWeekDays(anchorIso: string, todayIso?: string): PlannerDay[] {
+  const baseIso = todayIso && isValidIsoDate(todayIso) ? todayIso : getIsoDateKey(new Date());
+  return Array.from({ length: 7 }, (_, i) =>
+    buildPlannerDayFromIso(addDaysIso(anchorIso, i), baseIso)
+  );
+}
+
+export function buildPlannerDays(baseDate: Date = new Date()): PlannerDay[] {
+  const startIso = getIsoDateKey(baseDate);
+  return buildWeekDays(startIso, startIso);
 }
 
 export function formatDualDateLabel(
@@ -132,4 +176,60 @@ export function formatDualDateLabel(
   return calendar === 'eth'
     ? `${day.ethLabel} / ${day.gregLabel}`
     : `${day.gregLabel} / ${day.ethLabel}`;
+}
+
+export function getTaskStartIso(
+  task: { isoDate?: string; dayOffset: number },
+  todayIso: string
+): string {
+  if (isValidIsoDate(task.isoDate)) return task.isoDate;
+  return addDaysIso(todayIso, Math.round(task.dayOffset || 0));
+}
+
+export function isRepeatingTask(repeat: string): boolean {
+  const normalized = repeat.trim().toLowerCase();
+  return Boolean(normalized && normalized !== 'one time' && normalized !== 'once');
+}
+
+/**
+ * Determines whether a task should appear on targetIso based on its start date
+ * and repeat schedule ('Every day', 'Every week', 'Weekdays', or legacy weekday names).
+ */
+export function taskOccursOnDate(
+  task: { isoDate?: string; dayOffset: number; repeat: string },
+  targetIso: string,
+  todayIso: string
+): boolean {
+  const startIso = getTaskStartIso(task, todayIso);
+  if (targetIso === startIso) return true;
+  if (targetIso < startIso) return false;
+
+  const repeat = task.repeat.trim().toLowerCase();
+  if (!repeat || repeat === 'one time' || repeat === 'once') {
+    return false;
+  }
+
+  if (repeat === 'every day' || repeat === 'daily') {
+    return true;
+  }
+
+  if (repeat === 'every week' || repeat === 'weekly') {
+    return diffDaysIso(startIso, targetIso) % 7 === 0;
+  }
+
+  if (repeat === 'weekdays') {
+    const dow = parseIsoDate(targetIso).getDay();
+    return dow >= 1 && dow <= 5;
+  }
+
+  // Backward compatibility for legacy repeat strings such as "Every Monday"
+  if (repeat.startsWith('every ')) {
+    const weekdayName = repeat.slice(6).trim();
+    const targetDow = parseIsoDate(targetIso).getDay();
+    if (EN_FULL_DAYS[targetDow].toLowerCase() === weekdayName) {
+      return true;
+    }
+  }
+
+  return false;
 }

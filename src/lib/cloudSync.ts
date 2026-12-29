@@ -26,6 +26,7 @@ import type {
 import { OperationType, db, handleFirestoreError } from './firebase';
 import { BLUEPRINT_LIMITS, sanitizeId, sanitizeSketchForCloud } from './plannerSchema';
 import { DEFAULT_PIN, DEFAULT_PIN_SENTINEL, hashPin, isValidPinHash } from '../utils/pinHash';
+import { addDaysIso, diffDaysIso, getIsoDateKey, isValidIsoDate } from '../utils/ethiopianCalendar';
 
 export interface CloudUserPrefs {
   displayName: string;
@@ -191,12 +192,38 @@ export async function updateCloudPrefs(
   }
 }
 
+export interface SnapshotMeta {
+  fromCache: boolean;
+  hasPendingWrites: boolean;
+}
+
+function getDocUpdatedAtMs(data: Record<string, unknown>): number {
+  const updated = data.updatedAt as { toMillis?: () => number } | undefined;
+  const created = data.createdAt as { toMillis?: () => number } | undefined;
+  if (typeof updated?.toMillis === 'function') return updated.toMillis();
+  if (typeof created?.toMillis === 'function') return created.toMillis();
+  return 0;
+}
+
+function resolveTaskIsoDate(data: Record<string, unknown>): string {
+  if (isValidIsoDate(data.isoDate as string | undefined)) {
+    return data.isoDate as string;
+  }
+  // Legacy task without isoDate: anchor it to its createdAt date + dayOffset so it never rolls forward
+  const created = data.createdAt as { toDate?: () => Date } | undefined;
+  const baseDate = typeof created?.toDate === 'function' ? created.toDate() : new Date();
+  const baseIso = getIsoDateKey(baseDate);
+  const rawOffset = Number(data.dayOffset ?? 0);
+  const safeOffset = Number.isFinite(rawOffset) ? Math.max(0, Math.min(6, Math.round(rawOffset))) : 0;
+  return addDaysIso(baseIso, safeOffset);
+}
+
 export function subscribeUserPlannerData(
   uid: string,
   callbacks: {
-    onTasks: (tasks: TaskItem[]) => void;
-    onJournalEntries: (entries: JournalEntry[]) => void;
-    onReflections: (reflections: ReflectionItem[]) => void;
+    onTasks: (tasks: TaskItem[], meta: SnapshotMeta) => void;
+    onJournalEntries: (entries: JournalEntry[], meta: SnapshotMeta) => void;
+    onReflections: (reflections: ReflectionItem[], meta: SnapshotMeta) => void;
   }
 ): () => void {
   const unsubs: Unsubscribe[] = [];
@@ -205,26 +232,34 @@ export function subscribeUserPlannerData(
   const tasksQuery = query(
     collection(db, 'users', uid, 'tasks'),
     where('ownerId', '==', uid),
-    limit(100)
+    limit(200)
   );
   unsubs.push(
     onSnapshot(
       tasksQuery,
+      { includeMetadataChanges: true },
       (snap) => {
+        const todayIso = getIsoDateKey(new Date());
         const items: TaskItem[] = snap.docs.map((d) => {
-          const data = d.data();
+          const data = d.data() as Record<string, unknown>;
+          const isoDate = resolveTaskIsoDate(data);
           return {
             id: d.id,
             title: String(data.title ?? ''),
             time: String(data.time ?? ''),
-            dayOffset: Number(data.dayOffset ?? 0),
+            dayOffset: diffDaysIso(todayIso, isoDate),
+            isoDate,
             repeat: String(data.repeat ?? ''),
             people: Array.isArray(data.people) ? data.people.map(String) : [],
             reminder: Boolean(data.reminder),
             done: Boolean(data.done),
+            updatedAtMs: getDocUpdatedAtMs(data),
           };
         });
-        callbacks.onTasks(items);
+        callbacks.onTasks(items, {
+          fromCache: snap.metadata.fromCache,
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+        });
       },
       (err) => handleFirestoreError(err, OperationType.LIST, tasksPath)
     )
@@ -234,14 +269,15 @@ export function subscribeUserPlannerData(
   const journalQuery = query(
     collection(db, 'users', uid, 'journalEntries'),
     where('ownerId', '==', uid),
-    limit(60)
+    limit(100)
   );
   unsubs.push(
     onSnapshot(
       journalQuery,
+      { includeMetadataChanges: true },
       (snap) => {
         const items: JournalEntry[] = snap.docs.map((d) => {
-          const data = d.data();
+          const data = d.data() as Record<string, unknown>;
           return {
             id: d.id,
             title: String(data.title ?? ''),
@@ -250,9 +286,13 @@ export function subscribeUserPlannerData(
             text: String(data.text ?? ''),
             sketchDataUrl:
               typeof data.sketchDataUrl === 'string' ? data.sketchDataUrl : undefined,
+            updatedAtMs: getDocUpdatedAtMs(data),
           };
         });
-        callbacks.onJournalEntries(items);
+        callbacks.onJournalEntries(items, {
+          fromCache: snap.metadata.fromCache,
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+        });
       },
       (err) => handleFirestoreError(err, OperationType.LIST, journalPath)
     )
@@ -262,14 +302,15 @@ export function subscribeUserPlannerData(
   const reflectionsQuery = query(
     collection(db, 'users', uid, 'reflections'),
     where('ownerId', '==', uid),
-    limit(60)
+    limit(100)
   );
   unsubs.push(
     onSnapshot(
       reflectionsQuery,
+      { includeMetadataChanges: true },
       (snap) => {
         const items: ReflectionItem[] = snap.docs.map((d) => {
-          const data = d.data();
+          const data = d.data() as Record<string, unknown>;
           return {
             id: d.id,
             dateLabel: String(data.dateLabel ?? ''),
@@ -279,9 +320,13 @@ export function subscribeUserPlannerData(
             text: String(data.text ?? ''),
             sketchDataUrl:
               typeof data.sketchDataUrl === 'string' ? data.sketchDataUrl : undefined,
+            updatedAtMs: getDocUpdatedAtMs(data),
           };
         });
-        callbacks.onReflections(items);
+        callbacks.onReflections(items, {
+          fromCache: snap.metadata.fromCache,
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+        });
       },
       (err) => handleFirestoreError(err, OperationType.LIST, reflectionsPath)
     )
@@ -292,6 +337,11 @@ export function subscribeUserPlannerData(
   };
 }
 
+function clampLegacyDayOffset(offset: number): number {
+  if (!Number.isFinite(offset)) return 0;
+  return Math.min(6, Math.max(0, Math.round(offset)));
+}
+
 export async function saveCloudTask(uid: string, task: TaskItem, isNew: boolean): Promise<void> {
   const id = sanitizeId(task.id);
   const path = `users/${uid}/tasks/${id}`;
@@ -299,6 +349,11 @@ export async function saveCloudTask(uid: string, task: TaskItem, isNew: boolean)
   const sanitizedPeople = task.people
     .slice(0, BLUEPRINT_LIMITS.taskPeopleMaxCount)
     .map((p) => p.slice(0, BLUEPRINT_LIMITS.taskPersonMaxLength));
+  const todayIso = getIsoDateKey(new Date());
+  const safeIsoDate = isValidIsoDate(task.isoDate)
+    ? task.isoDate
+    : addDaysIso(todayIso, Math.round(task.dayOffset || 0));
+  const legacyOffset = clampLegacyDayOffset(diffDaysIso(todayIso, safeIsoDate));
 
   try {
     if (isNew) {
@@ -306,7 +361,8 @@ export async function saveCloudTask(uid: string, task: TaskItem, isNew: boolean)
         ownerId: uid,
         title: (task.title.trim() || 'Untitled task').slice(0, BLUEPRINT_LIMITS.taskTitleMaxLength),
         time: task.time.slice(0, BLUEPRINT_LIMITS.taskTimeMaxLength),
-        dayOffset: Math.min(6, Math.max(0, Math.round(task.dayOffset))),
+        dayOffset: legacyOffset,
+        isoDate: safeIsoDate,
         repeat: task.repeat.slice(0, BLUEPRINT_LIMITS.taskRepeatMaxLength),
         people: sanitizedPeople,
         reminder: Boolean(task.reminder),
@@ -318,7 +374,8 @@ export async function saveCloudTask(uid: string, task: TaskItem, isNew: boolean)
       await updateDoc(ref, {
         title: (task.title.trim() || 'Untitled task').slice(0, BLUEPRINT_LIMITS.taskTitleMaxLength),
         time: task.time.slice(0, BLUEPRINT_LIMITS.taskTimeMaxLength),
-        dayOffset: Math.min(6, Math.max(0, Math.round(task.dayOffset))),
+        dayOffset: legacyOffset,
+        isoDate: safeIsoDate,
         repeat: task.repeat.slice(0, BLUEPRINT_LIMITS.taskRepeatMaxLength),
         people: sanitizedPeople,
         reminder: Boolean(task.reminder),
@@ -334,17 +391,28 @@ export async function saveCloudTask(uid: string, task: TaskItem, isNew: boolean)
 export async function patchCloudTask(
   uid: string,
   taskId: string,
-  patch: Partial<Pick<TaskItem, 'done' | 'dayOffset'>>
+  patch: Partial<Pick<TaskItem, 'done' | 'dayOffset' | 'isoDate'>>
 ): Promise<void> {
   const id = sanitizeId(taskId);
   const path = `users/${uid}/tasks/${id}`;
   const ref = doc(db, 'users', uid, 'tasks', id);
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (patch.done !== undefined) {
+    payload.done = Boolean(patch.done);
+  }
+  if (patch.isoDate !== undefined && isValidIsoDate(patch.isoDate)) {
+    const todayIso = getIsoDateKey(new Date());
+    payload.isoDate = patch.isoDate;
+    payload.dayOffset = clampLegacyDayOffset(diffDaysIso(todayIso, patch.isoDate));
+  } else if (patch.dayOffset !== undefined) {
+    payload.dayOffset = clampLegacyDayOffset(patch.dayOffset);
+  }
 
   try {
-    await updateDoc(ref, {
-      ...patch,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(ref, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -468,16 +536,16 @@ export async function uploadLocalDataToCloud(
   reflections: ReflectionItem[]
 ): Promise<number> {
   let count = 0;
-  for (const task of tasks.slice(0, 25)) {
+  for (const task of tasks.slice(0, 100)) {
     await saveCloudTask(uid, task, true);
     count++;
   }
-  for (const entry of journalEntries.slice(0, 15)) {
-    await saveCloudJournalEntry(uid, entry);
+  for (const entry of journalEntries.slice(0, 50)) {
+    await saveCloudJournalEntry(uid, entry, true);
     count++;
   }
-  for (const reflection of reflections.slice(0, 15)) {
-    await saveCloudReflection(uid, reflection);
+  for (const reflection of reflections.slice(0, 50)) {
+    await saveCloudReflection(uid, reflection, true);
     count++;
   }
   return count;

@@ -118,7 +118,14 @@
         },
         "dayOffset": {
           "type": "number",
-          "description": "Day index in the 7-day planner strip (0 to 6)."
+          "description": "Legacy relative day index (clamped 0 to 6) for backward compatibility."
+        },
+        "isoDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Optional fixed ISO calendar date (YYYY-MM-DD) so tasks stay on their scheduled day."
         },
         "repeat": {
           "type": "string",

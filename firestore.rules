@@ -72,6 +72,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && data.time is string && data.time.size() <= 10
         && data.dayOffset is number && data.dayOffset >= 0 && data.dayOffset <= 6
+        && (!('isoDate' in data) || (data.isoDate is string && data.isoDate.size() == 10 && data.isoDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
         && data.repeat is string && data.repeat.size() <= 40
         && data.people is list && data.people.size() <= 10
         && (data.people.size() == 0 || (data.people[0] is string && data.people[0].size() <= 60))
@@ -152,7 +153,7 @@ service cloud.firestore {
             'people', 'reminder', 'done', 'createdAt', 'updatedAt'
           ])
           && incoming().keys().hasOnly([
-            'ownerId', 'title', 'time', 'dayOffset', 'repeat',
+            'ownerId', 'title', 'time', 'dayOffset', 'isoDate', 'repeat',
             'people', 'reminder', 'done', 'createdAt', 'updatedAt'
           ])
           && incoming().createdAt == request.time
@@ -171,9 +172,11 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['done', 'updatedAt'])
             // Action: reschedule task day
             || incoming().diff(existing()).affectedKeys().hasOnly(['dayOffset', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['isoDate', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['dayOffset', 'isoDate', 'updatedAt'])
             // Action: edit task fields
             || incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'time', 'dayOffset', 'repeat', 'people', 'reminder', 'done', 'updatedAt'
+              'title', 'time', 'dayOffset', 'isoDate', 'repeat', 'people', 'reminder', 'done', 'updatedAt'
             ])
           );
         allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(taskId);

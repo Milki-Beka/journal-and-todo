@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   BarChart3,
+  Bell,
   CalendarDays,
+  Check,
   Cloud,
   Contrast,
   LogIn,
@@ -11,6 +13,7 @@ import {
   PenLine,
   PlusCircle,
   Smartphone,
+  X,
 } from 'lucide-react';
 import {
   I18N,
@@ -47,11 +50,18 @@ import type {
   ViewportMode,
 } from './types/planner';
 import {
-  buildPlannerDays,
+  addDaysIso,
+  buildPlannerDayFromIso,
+  buildWeekDays,
+  diffDaysIso,
   formatDualDateLabel,
   getIsoDateKey,
   getMondayWeekdayIndex,
+  isRepeatingTask,
+  isValidIsoDate,
+  taskOccursOnDate,
 } from './utils/ethiopianCalendar';
+import { formatTimeDisplay } from './utils/contrast';
 import { DEFAULT_PIN, hashPin, isValidPinHash } from './utils/pinHash';
 import { PlannerView } from './components/PlannerView';
 import { AddTaskView } from './components/AddTaskView';
@@ -63,6 +73,11 @@ import { LockModal } from './components/LockModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 const STORAGE_KEY = 'handwritten_planner_a11y_v1';
+const FIRED_REMINDERS_KEY = 'handwritten_planner_fired_reminders_v1';
+const COMPLETED_OCCURRENCES_KEY = 'handwritten_planner_completed_occurrences_v1';
+const STARTER_TASK_IDS = new Set(['t1', 't2', 't3', 't4', 't5']);
+const STARTER_JOURNAL_IDS = new Set(['j1']);
+const STARTER_REFLECTION_IDS = new Set(['r1']);
 
 interface StoredState {
   tasks: TaskItem[];
@@ -96,25 +111,183 @@ function loadInitialState(): Partial<StoredState> {
   }
 }
 
+interface ActiveReminderAlert {
+  key: string;
+  taskId?: string;
+  title: string;
+  timeLabel: string;
+  body: string;
+}
+
 function getNotificationPermission(): NotificationPermission | 'unsupported' {
   if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
   return Notification.permission;
 }
 
+function loadCompletedOccurrences(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(COMPLETED_OCCURRENCES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: Record<string, boolean> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      if (val === true) clean[key] = true;
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function loadFiredReminderKeys(todayIso: string): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(FIRED_REMINDERS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as { date?: string; keys?: string[] };
+    if (parsed.date !== todayIso || !Array.isArray(parsed.keys)) return new Set();
+    return new Set(parsed.keys.filter((k) => typeof k === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveFiredReminderKeys(todayIso: string, keys: Set<string>): void {
+  try {
+    window.localStorage.setItem(
+      FIRED_REMINDERS_KEY,
+      JSON.stringify({ date: todayIso, keys: Array.from(keys).slice(-200) })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function playGentleChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const playTone = (freq: number, startOffset: number, duration: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + startOffset);
+      gain.gain.exponentialRampToValueAtTime(0.14, ctx.currentTime + startOffset + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + startOffset);
+      osc.stop(ctx.currentTime + startOffset + duration + 0.02);
+    };
+    playTone(587.33, 0, 0.25); // D5
+    playTone(880, 0.16, 0.35); // A5
+    window.setTimeout(() => {
+      void ctx.close().catch(() => undefined);
+    }, 800);
+  } catch {
+    // Ignore Web Audio errors when autoplay is blocked
+  }
+}
+
+async function showSystemNotification(title: string, body: string, tag: string): Promise<void> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+
+  const options: NotificationOptions = {
+    body,
+    tag,
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-192x192.png',
+    requireInteraction: true,
+  };
+
+  // On Android Chrome & installed PWAs, new Notification() throws — must use service worker registration
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, options);
+        return;
+      }
+    } catch {
+      // Fall back to Notification constructor below
+    }
+  }
+
+  try {
+    new Notification(title, options);
+  } catch {
+    // Ignore restricted contexts
+  }
+}
+
+function migrateTasksWithIsoDates(rawTasks: TaskItem[], todayIso: string): TaskItem[] {
+  return rawTasks.map((task) => {
+    const fixedIso = isValidIsoDate(task.isoDate)
+      ? task.isoDate
+      : addDaysIso(todayIso, Math.round(task.dayOffset || 0));
+    return {
+      ...task,
+      isoDate: fixedIso,
+      dayOffset: diffDaysIso(todayIso, fixedIso),
+    };
+  });
+}
+
+function mergeById<T extends { id: string; updatedAtMs?: number }>(
+  remoteItems: T[],
+  localItems: T[],
+  starterIds: Set<string>,
+  preserveAllLocal: boolean
+): { merged: T[]; unsyncedLocal: T[] } {
+  const remoteMap = new Map<string, T>();
+  for (const item of remoteItems) {
+    remoteMap.set(item.id, item);
+  }
+
+  const unsyncedLocal: T[] = [];
+  for (const localItem of localItems) {
+    if (!remoteMap.has(localItem.id)) {
+      if (preserveAllLocal || !starterIds.has(localItem.id)) {
+        unsyncedLocal.push(localItem);
+      }
+    }
+  }
+
+  const merged = [...remoteItems];
+  for (const extra of unsyncedLocal) {
+    merged.push(extra);
+  }
+
+  return { merged, unsyncedLocal };
+}
+
 export default function App() {
   const initialRef = useRef<Partial<StoredState>>(loadInitialState());
   const initial = initialRef.current;
+  const mountTodayIsoRef = useRef<string>(getIsoDateKey(new Date()));
 
-  const [days, setDays] = useState<PlannerDay[]>(() => buildPlannerDays());
+  const [todayIso, setTodayIso] = useState<string>(mountTodayIsoRef.current);
+  const [weekStartIso, setWeekStartIso] = useState<string>(mountTodayIsoRef.current);
+  const [selectedDateIso, setSelectedDateIso] = useState<string>(mountTodayIsoRef.current);
+  const days: PlannerDay[] = buildWeekDays(weekStartIso, todayIso);
+
   const [design, setDesign] = useState<DesignMode>(initial.design ?? 1);
   const [theme, setTheme] = useState<ThemeId>(initial.theme ?? 'warm');
   const [lang, setLang] = useState<Language>(initial.lang ?? 'en');
   const [calendar, setCalendar] = useState<CalendarMode>(initial.calendar ?? 'eth');
   const [viewportMode, setViewportMode] = useState<ViewportMode>('responsive');
   const [activeTab, setActiveTab] = useState<TabId>('planner');
-  const [selectedDayOffset, setSelectedDayOffset] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
-  const [tasks, setTasks] = useState<TaskItem[]>(initial.tasks ?? INITIAL_TASKS);
+  const [tasks, setTasks] = useState<TaskItem[]>(() =>
+    migrateTasksWithIsoDates(initial.tasks ?? INITIAL_TASKS, mountTodayIsoRef.current)
+  );
+  const [completedOccurrences, setCompletedOccurrences] = useState<Record<string, boolean>>(() =>
+    loadCompletedOccurrences()
+  );
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(
     initial.journalEntries ?? INITIAL_JOURNAL_ENTRIES
   );
@@ -134,34 +307,59 @@ export default function App() {
   const [reflectionTime, setReflectionTime] = useState<string>(
     initial.reflectionTime ?? '21:00'
   );
-  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(
-    initial.notificationsEnabled ?? false
-  );
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => getNotificationPermission());
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    if (typeof initial.notificationsEnabled === 'boolean') return initial.notificationsEnabled;
+    return getNotificationPermission() === 'granted';
+  });
+  const [activeReminder, setActiveReminder] = useState<ActiveReminderAlert | null>(null);
 
   // Lock immediately on page reload when privacy lock is armed
   const [isLocked, setIsLocked] = useState<boolean>(Boolean(initial.privacyEnabled));
   const [showAuditDrawer, setShowAuditDrawer] = useState<boolean>(false);
 
-  // Firebase Auth & Cloud Sync state
+  // Network + Firebase Auth & Cloud Sync state
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
-  const [localSnapshot, setLocalSnapshot] = useState<{
+  const [hasPendingWrites, setHasPendingWrites] = useState(false);
+  const [unsyncedLocal, setUnsyncedLocal] = useState<{
     tasks: TaskItem[];
     journalEntries: JournalEntry[];
     reflections: ReflectionItem[];
-  } | null>(null);
-  const [cloudEmpty, setCloudEmpty] = useState(false);
+  }>({ tasks: [], journalEntries: [], reflections: [] });
 
   const [toast, setToast] = useState<{ message: string; undo?: boolean } | null>(null);
   const lastDeletedRef = useRef<DeletedRecord | null>(null);
-  const notifiedIdsRef = useRef<Set<string>>(new Set());
+  const notifiedIdsRef = useRef<Set<string>>(loadFiredReminderKeys(mountTodayIsoRef.current));
+  const notifiedDayRef = useRef<string>(mountTodayIsoRef.current);
   const hasCloudLockedRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  const localTasksRef = useRef<TaskItem[]>(tasks);
+  const localJournalRef = useRef<JournalEntry[]>(journalEntries);
+  const localReflectionsRef = useRef<ReflectionItem[]>(reflections);
+  const remoteIdsRef = useRef<{ tasks: Set<string>; journal: Set<string>; reflections: Set<string> }>({
+    tasks: new Set(),
+    journal: new Set(),
+    reflections: new Set(),
+  });
+  const cloudInitializedRef = useRef(false);
+
+  useEffect(() => {
+    localTasksRef.current = tasks;
+  }, [tasks]);
+  useEffect(() => {
+    localJournalRef.current = journalEntries;
+  }, [journalEntries]);
+  useEffect(() => {
+    localReflectionsRef.current = reflections;
+  }, [reflections]);
 
   const dict = I18N[lang];
   const isDefaultPin = Boolean(defaultPinHash && pinHash === defaultPinHash);
@@ -193,26 +391,53 @@ export default function App() {
     };
   }, [initial.pinCode, initial.pinHash]);
 
-  // Keep live 7-day calendar strip up to date across midnight
+  // Track online/offline connectivity status
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  // Keep "today" up to date across midnight without moving existing tasks
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const nextDays = buildPlannerDays();
-      setDays((prev) => (prev[0]?.isoDate === nextDays[0]?.isoDate ? prev : nextDays));
-    }, 60000);
+      const nextTodayIso = getIsoDateKey(new Date());
+      setTodayIso((prev) => {
+        if (prev === nextTodayIso) return prev;
+        setWeekStartIso((ws) => (ws === prev ? nextTodayIso : ws));
+        setSelectedDateIso((sel) => (sel === prev ? nextTodayIso : sel));
+        return nextTodayIso;
+      });
+    }, 30000);
     return () => window.clearInterval(timer);
   }, []);
 
-  // Schedule real browser Notification reminders 15 minutes before today's tasks
+  // Reliable two-phase reminder engine (15 min before + exact start time)
+  // Always triggers an in-app alert banner + optional gentle chime, and uses Service Worker showNotification for Android/PWA.
   useEffect(() => {
-    if (!notificationsEnabled || notificationPermission !== 'granted') return;
-
     const checkReminders = () => {
       const now = new Date();
-      const todayKey = getIsoDateKey(now);
+      const currentTodayIso = getIsoDateKey(now);
+      if (notifiedDayRef.current !== currentTodayIso) {
+        notifiedDayRef.current = currentTodayIso;
+        notifiedIdsRef.current = loadFiredReminderKeys(currentTodayIso);
+      }
+
       const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
       for (const task of tasks) {
-        if (task.dayOffset !== 0 || task.done || !task.reminder || !task.time) continue;
+        if (!task.reminder || !task.time) continue;
+        if (!taskOccursOnDate(task, currentTodayIso, currentTodayIso)) continue;
+        const doneToday = isRepeatingTask(task.repeat)
+          ? Boolean(completedOccurrences[`${task.id}:${currentTodayIso}`])
+          : task.done;
+        if (doneToday) continue;
+
         const [hRaw, mRaw] = task.time.split(':');
         const h = parseInt(hRaw ?? '', 10);
         const m = parseInt(mRaw ?? '', 10);
@@ -220,27 +445,60 @@ export default function App() {
 
         const taskMinutes = h * 60 + m;
         const diff = taskMinutes - nowMinutes;
-        const noticeKey = `${todayKey}:${task.id}:${task.time}`;
-        if (diff >= 0 && diff <= 15 && !notifiedIdsRef.current.has(noticeKey)) {
-          notifiedIdsRef.current.add(noticeKey);
-          try {
-            new Notification('Handwritten Planner', {
-              body:
-                diff === 0
-                  ? `Now: ${task.title}`
-                  : `In ${diff} min: ${task.title}`,
-            });
-          } catch {
-            // Ignore notification errors in restricted contexts
-          }
+
+        let phase: '15m' | 'now' | null = null;
+        if (diff <= 0 && diff >= -2) {
+          phase = 'now';
+        } else if (diff > 0 && diff <= 15) {
+          phase = '15m';
+        }
+        if (!phase) continue;
+
+        const noticeKey = `${currentTodayIso}:${task.id}:${task.time}:${phase}`;
+        if (notifiedIdsRef.current.has(noticeKey)) continue;
+
+        notifiedIdsRef.current.add(noticeKey);
+        saveFiredReminderKeys(currentTodayIso, notifiedIdsRef.current);
+
+        const body =
+          phase === 'now'
+            ? lang === 'am'
+              ? `አሁን: ${task.title}`
+              : `Starting now: ${task.title}`
+            : lang === 'am'
+              ? `በ${diff} ደቂቃ ውስጥ: ${task.title}`
+              : `In ${diff} min: ${task.title}`;
+
+        setActiveReminder({
+          key: noticeKey,
+          taskId: task.id,
+          title: task.title,
+          timeLabel: formatTimeDisplay(task.time),
+          body,
+        });
+        playGentleChime();
+
+        if (notificationsEnabled && getNotificationPermission() === 'granted') {
+          void showSystemNotification('Handwritten Planner', body, noticeKey);
         }
       }
     };
 
     checkReminders();
-    const timer = window.setInterval(checkReminders, 30000);
-    return () => window.clearInterval(timer);
-  }, [notificationsEnabled, notificationPermission, tasks]);
+    const timer = window.setInterval(checkReminders, 10000);
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkReminders();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+    };
+  }, [completedOccurrences, lang, notificationsEnabled, tasks]);
 
   // Track Firebase authentication readiness
   useEffect(() => {
@@ -251,35 +509,39 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Attach Firestore profile load + real-time listeners once authenticated
+  // Attach Firestore profile load + offline-first non-destructive real-time listeners once authenticated
   useEffect(() => {
     if (!authReady || !user || !pinHash) return;
 
     let cancelled = false;
     let unsubData: (() => void) | null = null;
+    let pendingTasks = false;
+    let pendingJournal = false;
+    let pendingReflections = false;
+    const syncPendingFlag = () => {
+      setHasPendingWrites(pendingTasks || pendingJournal || pendingReflections);
+    };
 
     const localCache = loadInitialState();
-    const cachedTasks = localCache.tasks ?? INITIAL_TASKS;
-    const cachedJournal = localCache.journalEntries ?? INITIAL_JOURNAL_ENTRIES;
-    const cachedReflections = localCache.reflections ?? INITIAL_REFLECTIONS;
-    setLocalSnapshot({
-      tasks: cachedTasks,
-      journalEntries: cachedJournal,
-      reflections: cachedReflections,
-    });
+    const preSignInTasks = migrateTasksWithIsoDates(
+      localTasksRef.current,
+      getIsoDateKey(new Date())
+    );
+    const preSignInJournal = localJournalRef.current;
+    const preSignInReflections = localReflectionsRef.current;
 
     const connectCloud = async () => {
       try {
         const prefs = await ensureUserProfile(user, {
           displayName: user.displayName || 'Planner user',
-          theme: localCache.theme ?? 'warm',
-          design: localCache.design ?? 1,
-          lang: localCache.lang ?? 'en',
-          calendar: localCache.calendar ?? 'eth',
-          privacyEnabled: localCache.privacyEnabled ?? false,
+          theme: localCache.theme ?? theme,
+          design: localCache.design ?? design,
+          lang: localCache.lang ?? lang,
+          calendar: localCache.calendar ?? calendar,
+          privacyEnabled: localCache.privacyEnabled ?? privacyEnabled,
           pinHash,
-          reflectionTime: localCache.reflectionTime ?? '21:00',
-          weeklyScores: localCache.weeklyScores ?? INITIAL_WEEKLY_SCORES,
+          reflectionTime: localCache.reflectionTime ?? reflectionTime,
+          weeklyScores: localCache.weeklyScores ?? weeklyScores,
         });
 
         if (cancelled) return;
@@ -297,36 +559,72 @@ export default function App() {
           setIsLocked(true);
         }
 
-        let gotTasks = false;
-        let tasksCount = 0;
-        let journalCount = 0;
-        let reflectionsCount = 0;
+        cloudInitializedRef.current = true;
 
         unsubData = subscribeUserPlannerData(user.uid, {
-          onTasks: (nextTasks) => {
+          onTasks: (remoteTasks, meta) => {
             if (cancelled) return;
-            setTasks(nextTasks);
-            gotTasks = true;
-            tasksCount = nextTasks.length;
-            setCloudEmpty(gotTasks && tasksCount === 0 && journalCount === 0 && reflectionsCount === 0);
+            pendingTasks = meta.hasPendingWrites;
+            syncPendingFlag();
+            remoteIdsRef.current.tasks = new Set(remoteTasks.map((t) => t.id));
+            const cloudIsEmpty =
+              remoteTasks.length === 0 &&
+              remoteIdsRef.current.journal.size === 0 &&
+              remoteIdsRef.current.reflections.size === 0;
+            const { merged, unsyncedLocal: extra } = mergeById(
+              remoteTasks,
+              preSignInTasks,
+              STARTER_TASK_IDS,
+              cloudIsEmpty
+            );
+            setTasks(merged);
+            setUnsyncedLocal((prev) => ({ ...prev, tasks: extra }));
           },
-          onJournalEntries: (nextEntries) => {
+          onJournalEntries: (remoteEntries, meta) => {
             if (cancelled) return;
-            setJournalEntries(nextEntries);
-            journalCount = nextEntries.length;
-            setCloudEmpty(gotTasks && tasksCount === 0 && journalCount === 0 && reflectionsCount === 0);
+            pendingJournal = meta.hasPendingWrites;
+            syncPendingFlag();
+            remoteIdsRef.current.journal = new Set(remoteEntries.map((e) => e.id));
+            const cloudIsEmpty =
+              remoteIdsRef.current.tasks.size === 0 &&
+              remoteEntries.length === 0 &&
+              remoteIdsRef.current.reflections.size === 0;
+            const { merged, unsyncedLocal: extra } = mergeById(
+              remoteEntries,
+              preSignInJournal,
+              STARTER_JOURNAL_IDS,
+              cloudIsEmpty
+            );
+            setJournalEntries(merged);
+            setUnsyncedLocal((prev) => ({ ...prev, journalEntries: extra }));
           },
-          onReflections: (nextReflections) => {
+          onReflections: (remoteReflections, meta) => {
             if (cancelled) return;
-            setReflections(nextReflections);
-            reflectionsCount = nextReflections.length;
-            setCloudEmpty(gotTasks && tasksCount === 0 && journalCount === 0 && reflectionsCount === 0);
+            pendingReflections = meta.hasPendingWrites;
+            syncPendingFlag();
+            remoteIdsRef.current.reflections = new Set(remoteReflections.map((r) => r.id));
+            const cloudIsEmpty =
+              remoteIdsRef.current.tasks.size === 0 &&
+              remoteIdsRef.current.journal.size === 0 &&
+              remoteReflections.length === 0;
+            const { merged, unsyncedLocal: extra } = mergeById(
+              remoteReflections,
+              preSignInReflections,
+              STARTER_REFLECTION_IDS,
+              cloudIsEmpty
+            );
+            setReflections(merged);
+            setUnsyncedLocal((prev) => ({ ...prev, reflections: extra }));
           },
         });
       } catch (err) {
         console.error('Cloud sync setup error:', err);
         if (!cancelled) {
-          showToast('Cloud sync unavailable right now');
+          showToast(
+            navigator.onLine
+              ? 'Cloud sync unavailable right now'
+              : 'Offline — showing local saved data'
+          );
         }
       }
     };
@@ -335,6 +633,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      cloudInitializedRef.current = false;
       if (unsubData) unsubData();
     };
     // Run when auth user changes or initial pinHash becomes ready
@@ -349,6 +648,18 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  // Persist per-occurrence completion map for repeating tasks
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        COMPLETED_OCCURRENCES_KEY,
+        JSON.stringify(completedOccurrences)
+      );
+    } catch {
+      // Ignore storage errors silently
+    }
+  }, [completedOccurrences]);
 
   // Persist hashed local cache when Offline Backup is ON; remove cache when turned OFF
   useEffect(() => {
@@ -437,7 +748,8 @@ export default function App() {
     setCloudBusy(true);
     try {
       await signOut(auth);
-      setCloudEmpty(false);
+      setUnsyncedLocal({ tasks: [], journalEntries: [], reflections: [] });
+      setHasPendingWrites(false);
       hasCloudLockedRef.current = false;
       showToast('Signed out · Using local browser storage');
     } catch {
@@ -448,20 +760,24 @@ export default function App() {
   };
 
   const handleUploadLocal = async () => {
-    if (!user || !localSnapshot || cloudBusy) return;
+    if (!user || cloudBusy) return;
+    const total =
+      unsyncedLocal.tasks.length +
+      unsyncedLocal.journalEntries.length +
+      unsyncedLocal.reflections.length;
+    if (total === 0) return;
     setCloudBusy(true);
     try {
       const uploadedCount = await uploadLocalDataToCloud(
         user.uid,
-        localSnapshot.tasks,
-        localSnapshot.journalEntries,
-        localSnapshot.reflections
+        unsyncedLocal.tasks,
+        unsyncedLocal.journalEntries,
+        unsyncedLocal.reflections
       );
-      setLocalSnapshot(null);
-      setCloudEmpty(false);
-      showToast(`Uploaded ${uploadedCount} items to your account`);
+      setUnsyncedLocal({ tasks: [], journalEntries: [], reflections: [] });
+      showToast(`Synced ${uploadedCount} items to your account`);
     } catch {
-      showToast('Failed to upload local items');
+      showToast('Failed to sync local items');
     } finally {
       setCloudBusy(false);
     }
@@ -501,31 +817,65 @@ export default function App() {
     if (user) void updateCloudPrefs(user.uid, { theme: next });
   };
 
-  const handleToggleNotifications = async () => {
+  const handleRequestNotificationPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setNotificationPermission('unsupported');
-      showToast('Browser notifications not supported');
-      return;
-    }
-
-    if (notificationsEnabled && Notification.permission === 'granted') {
-      setNotificationsEnabled(false);
-      showToast('Task reminder notifications paused');
+      showToast('In-app reminders active (system notifications unsupported)');
       return;
     }
 
     let perm = Notification.permission;
     if (perm === 'default') {
-      perm = await Notification.requestPermission();
+      try {
+        perm = await Notification.requestPermission();
+      } catch {
+        perm = Notification.permission;
+      }
     }
     setNotificationPermission(perm);
 
     if (perm === 'granted') {
       setNotificationsEnabled(true);
-      showToast('Task reminder notifications enabled');
+      showToast('Phone & browser reminders enabled');
     } else {
       setNotificationsEnabled(false);
-      showToast('Notification permission denied in browser');
+      showToast('Blocked in browser — in-app alerts will still show');
+    }
+  };
+
+  const handleToggleNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      showToast('In-app reminders active (system notifications unsupported)');
+      return;
+    }
+
+    if (notificationsEnabled && Notification.permission === 'granted') {
+      setNotificationsEnabled(false);
+      showToast('System notifications paused (in-app alerts remain active)');
+      return;
+    }
+
+    await handleRequestNotificationPermission();
+  };
+
+  const handleSendTestReminder = () => {
+    const body =
+      lang === 'am'
+        ? 'የሙከራ ማስታወሻ — ማሳወቂያዎች በትክክል ይሰራሉ!'
+        : 'Test alert — your task reminders are working!';
+    const tag = `test-${Date.now()}`;
+    setActiveReminder({
+      key: tag,
+      title: lang === 'am' ? 'የሙከራ ማስታወሻ' : 'Test Reminder',
+      timeLabel: formatTimeDisplay(
+        `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
+      ),
+      body,
+    });
+    playGentleChime();
+    if (getNotificationPermission() === 'granted') {
+      void showSystemNotification('Handwritten Planner', body, tag);
     }
   };
 
@@ -551,34 +901,107 @@ export default function App() {
     if (user) void updateCloudPrefs(user.uid, { reflectionTime: nextTime });
   };
 
-  const handleToggleDone = (id: string) => {
-    const existingTask = tasks.find((t) => t.id === id);
-    if (!existingTask) return;
-    const nextDone = !existingTask.done;
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: nextDone } : t)));
-    if (user) void patchCloudTask(user.uid, id, { done: nextDone });
+  const handleSelectDate = (isoDate: string) => {
+    setSelectedDateIso(isoDate);
+    // Shift visible week strip if user jumps outside current 7-day window
+    const inCurrentWeek = days.some((d) => d.isoDate === isoDate);
+    if (!inCurrentWeek) {
+      setWeekStartIso(isoDate);
+    }
   };
 
-  const handlePostponeTask = (id: string) => {
+  const handleShiftWeek = (deltaDays: number) => {
+    const nextStart = addDaysIso(weekStartIso, deltaDays);
+    setWeekStartIso(nextStart);
+    setSelectedDateIso((prev) => addDaysIso(prev, deltaDays));
+  };
+
+  const handleJumpToday = () => {
+    setWeekStartIso(todayIso);
+    setSelectedDateIso(todayIso);
+  };
+
+  const handleToggleDone = (id: string, occurrenceIso?: string) => {
     const existingTask = tasks.find((t) => t.id === id);
     if (!existingTask) return;
-    const isNextDay = existingTask.dayOffset > selectedDayOffset;
-    const nextOffset = isNextDay
-      ? selectedDayOffset
-      : Math.min(days.length - 1, existingTask.dayOffset + 1);
-    const day = days[nextOffset];
-    showToast(isNextDay ? 'Moved back to selected day' : `Moved to ${day.gregLabel}`);
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, dayOffset: nextOffset } : t)));
-    if (user) void patchCloudTask(user.uid, id, { dayOffset: nextOffset });
+
+    // For repeating tasks, toggle completion only for that specific day so future weeks stay open
+    if (isRepeatingTask(existingTask.repeat)) {
+      const targetIso = isValidIsoDate(occurrenceIso) ? occurrenceIso : selectedDateIso;
+      const key = `${id}:${targetIso}`;
+      setCompletedOccurrences((prev) => {
+        const next = { ...prev };
+        if (next[key]) {
+          delete next[key];
+        } else {
+          next[key] = true;
+        }
+        return next;
+      });
+      return;
+    }
+
+    const nextDone = !existingTask.done;
+    const nowMs = Date.now();
+    setTasks((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, done: nextDone, updatedAtMs: nowMs } : t))
+    );
+    if (user && !unsyncedLocal.tasks.some((t) => t.id === id)) {
+      void patchCloudTask(user.uid, id, { done: nextDone }).catch(() => {
+        showToast('Saved offline — will sync when online');
+      });
+    }
+  };
+
+  const handleMoveTaskToDate = (id: string, targetIso: string) => {
+    const existingTask = tasks.find((t) => t.id === id);
+    if (!existingTask || !isValidIsoDate(targetIso)) return;
+    const targetDay = buildPlannerDayFromIso(targetIso, todayIso);
+    const nowMs = Date.now();
+    showToast(
+      targetIso === todayIso
+        ? lang === 'am'
+          ? 'ወደ ዛሬ ተዛውሯል'
+          : 'Moved to today'
+        : `Moved to ${calendar === 'eth' ? targetDay.ethLabel : targetDay.gregLabel}`
+    );
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              isoDate: targetIso,
+              dayOffset: diffDaysIso(todayIso, targetIso),
+              updatedAtMs: nowMs,
+            }
+          : t
+      )
+    );
+    if (user && !unsyncedLocal.tasks.some((t) => t.id === id)) {
+      void patchCloudTask(user.uid, id, { isoDate: targetIso }).catch(() => {
+        showToast('Saved offline — will sync when online');
+      });
+    }
   };
 
   const handleDeleteTask = (id: string) => {
     const idx = tasks.findIndex((t) => t.id === id);
     if (idx === -1) return;
+    const wasLocalOnly = unsyncedLocal.tasks.some((t) => t.id === id);
     lastDeletedRef.current = { kind: 'task', item: tasks[idx], index: idx };
     setTasks((prev) => prev.filter((t) => t.id !== id));
+    if (wasLocalOnly) {
+      setUnsyncedLocal((prev) => ({
+        ...prev,
+        tasks: prev.tasks.filter((t) => t.id !== id),
+      }));
+    }
     showToast('Task deleted', true);
-    if (user) void deleteCloudTask(user.uid, id);
+    if (user && !wasLocalOnly) {
+      void deleteCloudTask(user.uid, id).catch(() => {
+        showToast('Deleted locally — will sync when online');
+      });
+    }
   };
 
   const handleDeleteJournalEntry = (id: string) => {
@@ -634,28 +1057,65 @@ export default function App() {
   };
 
   const handleSaveTask = (payload: Omit<TaskItem, 'id' | 'done'>, editingId?: string) => {
+    const safeIso = isValidIsoDate(payload.isoDate)
+      ? payload.isoDate
+      : addDaysIso(todayIso, Math.round(payload.dayOffset || 0));
+    const safeDay = buildPlannerDayFromIso(safeIso, todayIso);
+    const nowMs = Date.now();
+
     if (editingId) {
       const existingTask = tasks.find((t) => t.id === editingId);
       const updatedTask: TaskItem = {
         ...payload,
+        isoDate: safeIso,
+        dayOffset: safeDay.offset,
         id: editingId,
         done: existingTask?.done ?? false,
+        updatedAtMs: nowMs,
       };
+      // Allow re-notifying if user changed time or date
+      for (const key of Array.from(notifiedIdsRef.current)) {
+        if (key.includes(`:${editingId}:`)) {
+          notifiedIdsRef.current.delete(key);
+        }
+      }
+      saveFiredReminderKeys(todayIso, notifiedIdsRef.current);
+
       setTasks((prev) => prev.map((t) => (t.id === editingId ? updatedTask : t)));
-      if (user) void saveCloudTask(user.uid, updatedTask, false);
+      if (user) {
+        const isLocalOnly = unsyncedLocal.tasks.some((t) => t.id === editingId);
+        void saveCloudTask(user.uid, updatedTask, isLocalOnly).catch(() => {
+          showToast('Saved offline — will sync when online');
+        });
+        if (isLocalOnly) {
+          setUnsyncedLocal((prev) => ({
+            ...prev,
+            tasks: prev.tasks.filter((t) => t.id !== editingId),
+          }));
+        }
+      }
       showToast('Task updated');
     } else {
       const created: TaskItem = {
         ...payload,
+        isoDate: safeIso,
+        dayOffset: safeDay.offset,
         id: `t${Date.now()}`,
         done: false,
+        updatedAtMs: nowMs,
       };
       setTasks((prev) => [created, ...prev]);
-      if (user) void saveCloudTask(user.uid, created, true);
-      showToast(`Planned for ${days[payload.dayOffset]?.gregLabel ?? 'selected day'}`);
+      if (user) {
+        void saveCloudTask(user.uid, created, true).catch(() => {
+          showToast('Saved offline — will sync when online');
+        });
+      }
+      showToast(
+        `Planned for ${calendar === 'eth' ? safeDay.ethLabel : safeDay.gregLabel}`
+      );
     }
     setEditingTaskId(null);
-    setSelectedDayOffset(payload.dayOffset);
+    handleSelectDate(safeIso);
     setActiveTab('planner');
   };
 
@@ -732,7 +1192,9 @@ export default function App() {
       return;
     }
 
-    const activeDay = days[selectedDayOffset] ?? days[0];
+    const activeDay =
+      days.find((d) => d.isoDate === selectedDateIso) ??
+      buildPlannerDayFromIso(selectedDateIso, todayIso);
     const entry: JournalEntry = {
       id: `j${Date.now()}`,
       title,
@@ -750,13 +1212,14 @@ export default function App() {
     ? tasks.find((task) => task.id === editingTaskId) ?? null
     : null;
 
-  const hasLocalSnapshotToUpload = Boolean(
-    user &&
-      cloudEmpty &&
-      localSnapshot &&
-      (localSnapshot.tasks.length > 0 ||
-        localSnapshot.journalEntries.length > 0 ||
-        localSnapshot.reflections.length > 0)
+  const unsyncedLocalCount =
+    unsyncedLocal.tasks.length +
+    unsyncedLocal.journalEntries.length +
+    unsyncedLocal.reflections.length;
+  const hasLocalSnapshotToUpload = Boolean(user && unsyncedLocalCount > 0);
+  const selectedDayIndex = Math.max(
+    0,
+    days.findIndex((d) => d.isoDate === selectedDateIso)
   );
 
   const navItems: Array<{ id: TabId; label: string; Icon: React.ElementType }> = [
@@ -777,17 +1240,21 @@ export default function App() {
           calendar={calendar}
           design={design}
           days={days}
-          selectedDayOffset={selectedDayOffset}
+          todayIso={todayIso}
+          selectedDateIso={selectedDateIso}
           searchQuery={searchQuery}
           tasks={tasks}
+          completedOccurrences={completedOccurrences}
           onToggleLanguage={handleToggleLanguage}
           onSetCalendar={handleSetCalendar}
-          onSelectDay={setSelectedDayOffset}
+          onSelectDate={handleSelectDate}
+          onShiftWeek={handleShiftWeek}
+          onJumpToday={handleJumpToday}
           onSearchChange={setSearchQuery}
           onQuickAdd={() => switchTab('add')}
           onToggleDone={handleToggleDone}
           onEditTask={handleEditTask}
-          onPostponeTask={handlePostponeTask}
+          onMoveTaskToDate={handleMoveTaskToDate}
           onDeleteTask={handleDeleteTask}
         />
       )}
@@ -795,9 +1262,11 @@ export default function App() {
         <AddTaskView
           lang={lang}
           calendar={calendar}
-          days={days}
-          selectedDayOffset={selectedDayOffset}
+          todayIso={todayIso}
+          selectedDateIso={selectedDateIso}
           editingTask={editingTask}
+          notificationPermission={notificationPermission}
+          onRequestNotificationPermission={() => void handleRequestNotificationPermission()}
           onSave={handleSaveTask}
           onCancelEdit={() => switchTab('planner')}
         />
@@ -808,7 +1277,7 @@ export default function App() {
           calendar={calendar}
           theme={theme}
           days={days}
-          selectedDayOffset={selectedDayOffset}
+          selectedDayOffset={selectedDayIndex}
           entries={journalEntries}
           onSaveEntry={handleSaveJournalEntry}
           onDeleteEntry={handleDeleteJournalEntry}
@@ -837,6 +1306,7 @@ export default function App() {
           notificationsEnabled={notificationsEnabled}
           notificationPermission={notificationPermission}
           onToggleNotifications={() => void handleToggleNotifications()}
+          onTestReminder={handleSendTestReminder}
           offlineBackup={offlineBackup}
           privacyEnabled={privacyEnabled}
           currentPinHash={pinHash}
@@ -844,6 +1314,9 @@ export default function App() {
           user={user}
           authReady={authReady}
           cloudBusy={cloudBusy}
+          isOnline={isOnline}
+          hasPendingWrites={hasPendingWrites}
+          unsyncedLocalCount={unsyncedLocalCount}
           hasLocalSnapshotToUpload={hasLocalSnapshotToUpload}
           onSignIn={() => void handleSignIn()}
           onSignOut={() => void handleSignOut()}
@@ -1207,6 +1680,78 @@ export default function App() {
               {dict.undo}
             </button>
           )}
+        </div>
+      )}
+
+      {/* In-App Task Reminder Alert Banner (works even when OS notifications are blocked) */}
+      {activeReminder && (
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          aria-label={activeReminder.title}
+          className="fixed inset-x-3 top-16 z-50 mx-auto max-w-md rounded-2xl border p-4 shadow-xl"
+          style={{
+            backgroundColor: 'var(--app-surface)',
+            borderColor: 'var(--app-accent)',
+            color: 'var(--app-text)',
+          }}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style={{
+                backgroundColor: 'var(--app-accent)',
+                color: 'var(--app-on-accent)',
+              }}
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold tabular-nums" style={{ color: 'var(--app-accent)' }}>
+                {dict.reminderLabel} · {activeReminder.timeLabel}
+              </div>
+              <p className="mt-0.5 text-sm font-semibold">{activeReminder.body}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {activeReminder.taskId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeReminder.taskId) handleToggleDone(activeReminder.taskId, todayIso);
+                      setActiveReminder(null);
+                    }}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 text-xs font-bold"
+                    style={{
+                      backgroundColor: 'var(--app-accent)',
+                      color: 'var(--app-on-accent)',
+                    }}
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    {dict.markDone}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveReminder(null)}
+                  className="min-h-[36px] rounded-lg border px-3 text-xs font-semibold"
+                  style={{
+                    borderColor: 'var(--app-control-border)',
+                    color: 'var(--app-text)',
+                  }}
+                >
+                  {dict.dismiss}
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveReminder(null)}
+              aria-label={dict.dismiss}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+              style={{ color: 'var(--app-muted)' }}
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       )}
 

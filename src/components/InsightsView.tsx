@@ -30,6 +30,7 @@ interface InsightsViewProps {
   notificationsEnabled: boolean;
   notificationPermission: NotificationPermission | 'unsupported';
   onToggleNotifications: () => void;
+  onTestReminder: () => void;
   offlineBackup: boolean;
   privacyEnabled: boolean;
   currentPinHash: string;
@@ -37,6 +38,9 @@ interface InsightsViewProps {
   user: User | null;
   authReady: boolean;
   cloudBusy: boolean;
+  isOnline: boolean;
+  hasPendingWrites: boolean;
+  unsyncedLocalCount: number;
   hasLocalSnapshotToUpload: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -62,6 +66,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   notificationsEnabled,
   notificationPermission,
   onToggleNotifications,
+  onTestReminder,
   offlineBackup,
   privacyEnabled,
   currentPinHash,
@@ -69,6 +74,9 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   user,
   authReady,
   cloudBusy,
+  isOnline,
+  hasPendingWrites,
+  unsyncedLocalCount,
   hasLocalSnapshotToUpload,
   onSignIn,
   onSignOut,
@@ -286,10 +294,30 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                 <div className="mt-0.5 space-y-0.5">
                   <p
                     className="flex items-center gap-1.5 text-xs font-semibold"
-                    style={{ color: 'var(--app-success)' }}
+                    style={{
+                      color: !isOnline
+                        ? 'var(--app-warning)'
+                        : hasPendingWrites || unsyncedLocalCount > 0
+                          ? 'var(--app-accent)'
+                          : 'var(--app-success)',
+                    }}
                   >
-                    <Cloud className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    {lang === 'am' ? 'በሁሉም መሳሪያዎች ይመሳሰላል' : 'Syncing live across devices'}
+                    {!isOnline ? (
+                      <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Cloud className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    {!isOnline
+                      ? dict.syncOffline
+                      : hasPendingWrites
+                        ? lang === 'am'
+                          ? 'ለውጦችን በማመሳሰል ላይ...'
+                          : 'Syncing pending changes...'
+                        : unsyncedLocalCount > 0
+                          ? `${unsyncedLocalCount} ${dict.syncLocalNotice}`
+                          : lang === 'am'
+                            ? 'በሁሉም መሳሪያዎች ተመሳስሏል'
+                            : 'Synced live across devices'}
                   </p>
                   <p className="truncate text-xs" style={{ color: 'var(--app-muted)' }}>
                     {user.displayName ? `${user.displayName} · ` : ''}
@@ -337,7 +365,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
               {hasLocalSnapshotToUpload && (
                 <button
                   type="button"
-                  disabled={cloudBusy}
+                  disabled={cloudBusy || !isOnline}
                   onClick={onUploadLocal}
                   className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold disabled:opacity-50"
                   style={{
@@ -350,10 +378,10 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                   {cloudBusy
                     ? lang === 'am'
                       ? 'በመጫን ላይ...'
-                      : 'Uploading...'
-                    : lang === 'am'
-                      ? 'የአካባቢውን ውሂብ ጫን'
-                      : 'Upload local entries'}
+                      : 'Syncing...'
+                    : unsyncedLocalCount > 0
+                      ? `${dict.syncNow} (${unsyncedLocalCount})`
+                      : dict.syncNow}
                 </button>
               )}
               <button
@@ -416,43 +444,57 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
           />
         </div>
 
-        {/* Browser Task Reminder Notifications */}
+        {/* Browser & In-App Task Reminder Notifications */}
         <div
-          className="flex items-center justify-between gap-3 p-4"
+          className="space-y-3 p-4"
           style={{ borderColor: 'var(--app-border)' }}
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-              style={{
-                backgroundColor: 'var(--app-accent-soft)',
-                color: 'var(--app-accent)',
-              }}
-            >
-              <Bell className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold">{dict.notificationsTitle}</div>
-              <div id="notif-toggle-desc" className="text-xs" style={{ color: 'var(--app-muted)' }}>
-                {notificationPermission === 'unsupported'
-                  ? lang === 'am'
-                    ? 'በዚህ አሳሽ ላይ ማሳወቂያዎች አይደገፉም።'
-                    : 'Notifications are not supported in this browser.'
-                  : notificationPermission === 'denied'
-                    ? lang === 'am'
-                      ? 'በአሳሽ ቅንብር ማሳወቂያዎች ተከልክለዋል።'
-                      : 'Blocked in browser settings — allow notifications to receive alerts.'
-                    : dict.reminderDesc}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                style={{
+                  backgroundColor: 'var(--app-accent-soft)',
+                  color: 'var(--app-accent)',
+                }}
+              >
+                <Bell className="h-4.5 w-4.5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold">{dict.notificationsTitle}</div>
+                <div id="notif-toggle-desc" className="text-xs" style={{ color: 'var(--app-muted)' }}>
+                  {notificationPermission === 'unsupported'
+                    ? dict.alertsUnsupported
+                    : notificationPermission === 'denied'
+                      ? dict.alertsBlocked
+                      : notificationPermission === 'granted' && notificationsEnabled
+                        ? dict.alertsActive
+                        : dict.reminderDesc}
+                </div>
               </div>
             </div>
+            <ToggleSwitch
+              id="notif-toggle"
+              checked={notificationsEnabled && notificationPermission === 'granted'}
+              onChange={onToggleNotifications}
+              label={dict.notificationsTitle}
+              description={dict.reminderDesc}
+            />
           </div>
-          <ToggleSwitch
-            id="notif-toggle"
-            checked={notificationsEnabled && notificationPermission === 'granted'}
-            onChange={onToggleNotifications}
-            label={dict.notificationsTitle}
-            description={dict.reminderDesc}
-          />
+          <div className="flex flex-wrap items-center gap-2 pl-[52px]">
+            <button
+              type="button"
+              onClick={onTestReminder}
+              className="min-h-[36px] rounded-xl border px-3 text-xs font-semibold"
+              style={{
+                backgroundColor: 'var(--app-surface-alt)',
+                borderColor: 'var(--app-control-border)',
+                color: 'var(--app-text)',
+              }}
+            >
+              {dict.testReminder}
+            </button>
+          </div>
         </div>
 
         {/* Privacy Lock + Change PIN */}

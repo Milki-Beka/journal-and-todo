@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Keyboard, Mic, Square } from 'lucide-react';
 import { DEFAULT_PEOPLE, I18N } from '../data/plannerData';
-import type { CalendarMode, Language, PlannerDay, TaskItem } from '../types/planner';
+import type { CalendarMode, Language, TaskItem } from '../types/planner';
+import {
+  addDaysIso,
+  buildPlannerDayFromIso,
+  diffDaysIso,
+  isValidIsoDate,
+} from '../utils/ethiopianCalendar';
 import { ToggleSwitch } from './ToggleSwitch';
 
 type TaskInputMode = 'type' | 'voice';
@@ -24,9 +30,11 @@ interface SpeechRecognitionLike {
 interface AddTaskViewProps {
   lang: Language;
   calendar: CalendarMode;
-  days: PlannerDay[];
-  selectedDayOffset: number;
+  todayIso: string;
+  selectedDateIso: string;
   editingTask: TaskItem | null;
+  notificationPermission: NotificationPermission | 'unsupported';
+  onRequestNotificationPermission: () => void;
   onSave: (task: Omit<TaskItem, 'id' | 'done'>, editingId?: string) => void;
   onCancelEdit: () => void;
 }
@@ -43,9 +51,11 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
 export const AddTaskView: React.FC<AddTaskViewProps> = ({
   lang,
   calendar,
-  days,
-  selectedDayOffset,
+  todayIso,
+  selectedDateIso,
   editingTask,
+  notificationPermission,
+  onRequestNotificationPermission,
   onSave,
   onCancelEdit,
 }) => {
@@ -53,7 +63,7 @@ export const AddTaskView: React.FC<AddTaskViewProps> = ({
   const [inputMode, setInputMode] = useState<TaskInputMode>('type');
   const [title, setTitle] = useState('');
   const [titleError, setTitleError] = useState('');
-  const [dayOffset, setDayOffset] = useState(selectedDayOffset);
+  const [isoDate, setIsoDate] = useState(selectedDateIso);
   const [time, setTime] = useState('');
   const [repeat, setRepeat] = useState('');
   const [peopleOptions, setPeopleOptions] = useState<string[]>(DEFAULT_PEOPLE);
@@ -90,12 +100,15 @@ export const AddTaskView: React.FC<AddTaskViewProps> = ({
     };
   }, []);
 
-  // Sync form when editing an existing task or switching days
+  // Sync form when editing an existing task or switching dates
   useEffect(() => {
     setTitleError('');
     if (editingTask) {
       setTitle(editingTask.title);
-      setDayOffset(editingTask.dayOffset);
+      const taskIso = isValidIsoDate(editingTask.isoDate)
+        ? editingTask.isoDate
+        : addDaysIso(todayIso, Math.round(editingTask.dayOffset || 0));
+      setIsoDate(taskIso);
       setTime(editingTask.time);
       setRepeat(editingTask.repeat);
       setSelectedPeople(editingTask.people);
@@ -103,13 +116,13 @@ export const AddTaskView: React.FC<AddTaskViewProps> = ({
       setPeopleOptions((prev) => Array.from(new Set([...prev, ...editingTask.people])));
     } else {
       setTitle('');
-      setDayOffset(selectedDayOffset);
+      setIsoDate(selectedDateIso);
       setTime('');
       setRepeat('');
       setSelectedPeople([]);
       setReminder(true);
     }
-  }, [editingTask, selectedDayOffset]);
+  }, [editingTask, selectedDateIso, todayIso]);
 
   const togglePerson = (person: string) => {
     setSelectedPeople((prev) =>
@@ -205,10 +218,13 @@ export const AddTaskView: React.FC<AddTaskViewProps> = ({
       return;
     }
     setTitleError('');
+    const safeIso = isValidIsoDate(isoDate) ? isoDate : todayIso;
+    const relativeOffset = diffDaysIso(todayIso, safeIso);
     onSave(
       {
         title: cleaned,
-        dayOffset,
+        dayOffset: relativeOffset,
+        isoDate: safeIso,
         time,
         repeat,
         people: selectedPeople,
@@ -218,6 +234,11 @@ export const AddTaskView: React.FC<AddTaskViewProps> = ({
       editingTask?.id
     );
   };
+
+  const selectedDayPreview = buildPlannerDayFromIso(
+    isValidIsoDate(isoDate) ? isoDate : todayIso,
+    todayIso
+  );
 
   return (
     <form onSubmit={handleSubmit} aria-labelledby="add-heading" className="space-y-4" noValidate>
@@ -365,40 +386,31 @@ export const AddTaskView: React.FC<AddTaskViewProps> = ({
           }}
         >
           <label
-            htmlFor="task-day-select"
+            htmlFor="task-date-input"
             className="block text-xs font-bold"
             style={{ color: 'var(--app-muted)' }}
           >
             {dict.dayLabel}
           </label>
-          <select
-            id="task-day-select"
-            value={dayOffset}
-            onChange={(e) => setDayOffset(Number(e.target.value))}
+          <input
+            id="task-date-input"
+            type="date"
+            value={isoDate}
+            onChange={(e) => {
+              if (e.target.value) setIsoDate(e.target.value);
+            }}
             className="min-h-[42px] w-full rounded-lg border px-2 text-xs font-semibold tabular-nums"
             style={{
               backgroundColor: 'var(--app-surface)',
               borderColor: 'var(--app-control-border)',
               color: 'var(--app-text)',
             }}
-          >
-            {days.map((day) => {
-              const prefix =
-                day.offset === 0
-                  ? dict.todayLabel
-                  : day.offset === 1
-                    ? dict.tomorrowLabel
-                    : calendar === 'eth'
-                      ? day.amShort
-                      : day.enShort;
-              const dateText = calendar === 'eth' ? day.ethLabel : day.gregLabel;
-              return (
-                <option key={day.offset} value={day.offset}>
-                  {prefix} · {dateText}
-                </option>
-              );
-            })}
-          </select>
+          />
+          <p className="text-[11px] font-medium tabular-nums" style={{ color: 'var(--app-muted)' }}>
+            {calendar === 'eth'
+              ? `${selectedDayPreview.ethLabel} · ${selectedDayPreview.gregLabel}`
+              : `${selectedDayPreview.gregLabel} · ${selectedDayPreview.ethLabel}`}
+          </p>
         </div>
 
         <div
@@ -532,36 +544,75 @@ export const AddTaskView: React.FC<AddTaskViewProps> = ({
 
       {/* Reminder Switch */}
       <div
-        className="flex items-center justify-between gap-3 rounded-2xl border p-4"
+        className="space-y-3 rounded-2xl border p-4"
         style={{
           backgroundColor: 'var(--app-surface)',
           borderColor: 'var(--app-border)',
         }}
       >
-        <div className="flex items-center gap-3">
-          <span
-            className="flex h-10 w-10 items-center justify-center rounded-xl"
-            style={{
-              backgroundColor: 'var(--app-accent-soft)',
-              color: 'var(--app-accent)',
-            }}
-          >
-            <Bell className="h-4.5 w-4.5" aria-hidden="true" />
-          </span>
-          <div>
-            <div className="text-sm font-semibold">{dict.reminderLabel}</div>
-            <div id="reminder-toggle-desc" className="text-xs" style={{ color: 'var(--app-muted)' }}>
-              {dict.reminderDesc}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span
+              className="flex h-10 w-10 items-center justify-center rounded-xl"
+              style={{
+                backgroundColor: 'var(--app-accent-soft)',
+                color: 'var(--app-accent)',
+              }}
+            >
+              <Bell className="h-4.5 w-4.5" aria-hidden="true" />
+            </span>
+            <div>
+              <div className="text-sm font-semibold">{dict.reminderLabel}</div>
+              <div id="reminder-toggle-desc" className="text-xs" style={{ color: 'var(--app-muted)' }}>
+                {dict.reminderDesc}
+              </div>
             </div>
           </div>
+          <ToggleSwitch
+            id="reminder-toggle"
+            checked={reminder}
+            onChange={() => setReminder((prev) => !prev)}
+            label={dict.reminderLabel}
+            description={dict.reminderDesc}
+          />
         </div>
-        <ToggleSwitch
-          id="reminder-toggle"
-          checked={reminder}
-          onChange={() => setReminder((prev) => !prev)}
-          label={dict.reminderLabel}
-          description={dict.reminderDesc}
-        />
+
+        {reminder && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs"
+            style={{ borderColor: 'var(--app-border)' }}
+          >
+            <span
+              style={{
+                color:
+                  notificationPermission === 'granted'
+                    ? 'var(--app-success)'
+                    : 'var(--app-muted)',
+              }}
+            >
+              {notificationPermission === 'granted'
+                ? dict.alertsActive
+                : notificationPermission === 'denied'
+                  ? dict.alertsBlocked
+                  : notificationPermission === 'unsupported'
+                    ? dict.alertsUnsupported
+                    : dict.reminderDesc}
+            </span>
+            {notificationPermission === 'default' && (
+              <button
+                type="button"
+                onClick={onRequestNotificationPermission}
+                className="min-h-[36px] rounded-lg px-3 text-xs font-bold whitespace-nowrap"
+                style={{
+                  backgroundColor: 'var(--app-accent-soft)',
+                  color: 'var(--app-accent)',
+                }}
+              >
+                {dict.enableAlerts}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Bottom Action Bar */}

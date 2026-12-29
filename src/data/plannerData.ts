@@ -20,12 +20,17 @@ function getInitialYesterday(): PlannerDay {
   return buildPlannerDays(yesterday)[0];
 }
 
+const todayDay = PLANNER_DAYS[0];
+const tomorrowDay = PLANNER_DAYS[1];
+const yesterdayDay = getInitialYesterday();
+
 export const INITIAL_TASKS: TaskItem[] = [
   {
     id: 't1',
     title: 'Morning Coffee & Review',
     time: '09:00',
     dayOffset: 0,
+    isoDate: todayDay.isoDate,
     repeat: '',
     people: [],
     reminder: true,
@@ -36,6 +41,7 @@ export const INITIAL_TASKS: TaskItem[] = [
     title: 'Weekly Project Sync',
     time: '11:00',
     dayOffset: 0,
+    isoDate: todayDay.isoDate,
     repeat: 'Every week',
     people: ['Sarah', 'Dawit'],
     reminder: true,
@@ -46,6 +52,7 @@ export const INITIAL_TASKS: TaskItem[] = [
     title: 'Buy coffee beans (Mercato)',
     time: '',
     dayOffset: 0,
+    isoDate: todayDay.isoDate,
     repeat: '',
     people: [],
     reminder: false,
@@ -56,6 +63,7 @@ export const INITIAL_TASKS: TaskItem[] = [
     title: 'Family dinner & catch-up',
     time: '19:30',
     dayOffset: 0,
+    isoDate: todayDay.isoDate,
     repeat: '',
     people: ['Family'],
     reminder: true,
@@ -66,15 +74,13 @@ export const INITIAL_TASKS: TaskItem[] = [
     title: 'Draft next week goals',
     time: '10:00',
     dayOffset: 1,
+    isoDate: tomorrowDay.isoDate,
     repeat: '',
     people: [],
     reminder: true,
     done: false,
   },
 ];
-
-const yesterdayDay = getInitialYesterday();
-const todayDay = PLANNER_DAYS[0];
 
 export const INITIAL_REFLECTIONS: ReflectionItem[] = [
   {
@@ -200,6 +206,22 @@ export const I18N: Record<
     taskWord: string;
     tasksWord: string;
     remainingWord: string;
+    prevWeek: string;
+    nextWeek: string;
+    jumpToDate: string;
+    overdueTitle: string;
+    overdueHint: string;
+    moveToSelected: string;
+    dismiss: string;
+    markDone: string;
+    enableAlerts: string;
+    alertsActive: string;
+    alertsBlocked: string;
+    alertsUnsupported: string;
+    testReminder: string;
+    syncOffline: string;
+    syncLocalNotice: string;
+    syncNow: string;
   }
 > = {
   en: {
@@ -216,7 +238,7 @@ export const I18N: Record<
     withWho: 'With who?',
     typeMode: 'Type',
     voiceMode: 'Voice',
-    dayLabel: 'Day',
+    dayLabel: 'Date',
     timeLabel: 'Time',
     repeatLabel: 'Repeat',
     once: 'One time',
@@ -226,7 +248,7 @@ export const I18N: Record<
     addPersonPlaceholder: 'Add another person...',
     addBtn: 'Add',
     reminderLabel: 'Reminder',
-    reminderDesc: 'Notify 15 minutes before scheduled time',
+    reminderDesc: 'In-app and phone/browser alert 15 min before and at start time',
     titleRequiredError: 'Please enter a task title before saving.',
     todayLabel: 'Today',
     tomorrowLabel: 'Tomorrow',
@@ -281,11 +303,27 @@ export const I18N: Record<
     emptyDay: 'No tasks planned for this day yet.',
     emptySearch: 'No tasks match your search.',
     anytime: 'Anytime',
-    reminderOn: 'Reminder 15 min before',
-    alert15m: '15m alert',
+    reminderOn: 'Reminder 15 min before and at start time',
+    alert15m: 'Alert on',
     taskWord: 'task',
     tasksWord: 'tasks',
     remainingWord: 'remaining',
+    prevWeek: 'Prev week',
+    nextWeek: 'Next week',
+    jumpToDate: 'Jump to date',
+    overdueTitle: 'Unfinished from earlier',
+    overdueHint: 'Kept on their original date — nothing is moved automatically.',
+    moveToSelected: 'Move back',
+    dismiss: 'Dismiss',
+    markDone: 'Done',
+    enableAlerts: 'Enable phone/browser alerts',
+    alertsActive: 'In-app & phone/browser alerts are active',
+    alertsBlocked: 'Browser notifications blocked — in-app alert & sound will still show',
+    alertsUnsupported: 'In-app alert & sound active (this browser blocks system notifications)',
+    testReminder: 'Test alert',
+    syncOffline: 'Offline — saved on this device and queued to sync',
+    syncLocalNotice: 'items are only on this device',
+    syncNow: 'Sync local items',
   },
   am: {
     plannerTitle: 'የቀን እቅድ',
@@ -311,7 +349,7 @@ export const I18N: Record<
     addPersonPlaceholder: 'ሌላ ሰው ጨምር...',
     addBtn: 'ጨምር',
     reminderLabel: 'ማስታወሻ',
-    reminderDesc: 'ከተያዘው ሰዓት 15 ደቂቃ በፊት አሳውቅ',
+    reminderDesc: 'ከ15 ደቂቃ በፊት እና በሰዓቱ በመተግበሪያው እና በስልክ ያሳውቃል',
     titleRequiredError: 'እባክዎ ከማስቀመጥዎ በፊት የተግባሩን ርዕስ ያስገቡ።',
     todayLabel: 'ዛሬ',
     tomorrowLabel: 'ነገ',
@@ -366,11 +404,27 @@ export const I18N: Record<
     emptyDay: 'ለዚህ ቀን የተቀመጠ ተግባር የለም።',
     emptySearch: 'ከፍለጋዎ ጋር የሚዛመድ ተግባር አልተገኘም።',
     anytime: 'በማንኛውም ሰዓት',
-    reminderOn: '15 ደቂቃ ቀደም ብሎ ማስታወሻ',
-    alert15m: '15ደ ማስታወሻ',
+    reminderOn: '15 ደቂቃ ቀደም ብሎ እና በሰዓቱ ማስታወሻ',
+    alert15m: 'ማስታወሻ',
     taskWord: 'ተግባር',
     tasksWord: 'ተግባሮች',
     remainingWord: 'ቀርተዋል',
+    prevWeek: 'ያለፈው ሳምንት',
+    nextWeek: 'ቀጣዩ ሳምንት',
+    jumpToDate: 'ወደ ቀን ሂድ',
+    overdueTitle: 'ካለፉ ቀናት ያልተጠናቀቁ',
+    overdueHint: 'በተያዙበት ቀን ተቀምጠዋል — ያለ ፈቃድ አይዛወሩም።',
+    moveToSelected: 'ወደ ኋላ መልስ',
+    dismiss: 'ዝጋ',
+    markDone: 'ተጠናቋል',
+    enableAlerts: 'የስልክ/አሳሽ ማሳወቂያ አብራ',
+    alertsActive: 'የመተግበሪያ እና የስልክ ማሳወቂያ ነቅቷል',
+    alertsBlocked: 'የአሳሽ ማሳወቂያ ተከልክሏል — የመተግበሪያ ማሳወቂያ ግን ይታያል',
+    alertsUnsupported: 'የመተግበሪያ ማሳወቂያ ነቅቷል',
+    testReminder: 'ማሳወቂያ ሞክር',
+    syncOffline: 'ከመስመር ውጭ — በዚህ መሳሪያ ተቀምጧል፣ ሲገናኝ ይመሳሰላል',
+    syncLocalNotice: 'ንጥሎች በዚህ መሳሪያ ብቻ ናቸው',
+    syncNow: 'አካባቢያዊ ውሂብ አመሳስል',
   },
 };
 
